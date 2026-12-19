@@ -62,7 +62,7 @@ function compileFixtureLocally(fixtureDir, expectedFile) {
           });
         }
         if (overrides.extendYml) {
-          await writeFile(path.join(dir, 'extend.yml'), overrides.extendYml);
+          await writeFile(path.join(dir, 'extend.yaml'), overrides.extendYml);
         }
         if (overrides.sourceFiles) {
           for (const [rel, text] of Object.entries(overrides.sourceFiles)) {
@@ -89,7 +89,7 @@ test('fixture greeter round-trips byte-for-byte', async () => {
   const ns = owner.user.namespace;
 
   const manifest = YAML.parse(
-    fs.readFileSync(path.join(FIXTURES, 'greeter', 'extend.yml'), 'utf8'),
+    fs.readFileSync(path.join(FIXTURES, 'greeter', 'extend.yaml'), 'utf8'),
   );
   const compiled = fs.readFileSync(path.join(FIXTURES, 'greeter', 'dist', 'Greeter.js'));
   const id = manifest.extension.id;
@@ -136,7 +136,7 @@ test('fixture hello auto-publishes after first approval; source changes are hono
   const owner = await signupAndAccept(app, uniqNs());
   const ns = owner.user.namespace;
 
-  const manifest = YAML.parse(fs.readFileSync(path.join(FIXTURES, 'hello', 'extend.yml'), 'utf8'));
+  const manifest = YAML.parse(fs.readFileSync(path.join(FIXTURES, 'hello', 'extend.yaml'), 'utf8'));
   const id = manifest.extension.id;
   const version = manifest.version;
   const helloFixture = compileFixtureLocally(path.join(FIXTURES, 'hello'), 'dist/Hello.js');
@@ -196,7 +196,7 @@ async function publishFixture(ns, id, token, fixtureDir, sourceFiles, version = 
         recursive: true,
       });
     }
-    const ymlPath = path.join(dir, 'extend.yml');
+    const ymlPath = path.join(dir, 'extend.yaml');
     const yml = YAML.parse(fs.readFileSync(ymlPath, 'utf8'));
     await writeFile(ymlPath, YAML.stringify({ ...yml, version }));
     if (sourceFiles) {

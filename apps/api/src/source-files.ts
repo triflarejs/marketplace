@@ -100,7 +100,7 @@ export async function readSourceArchiveFiles(
 }
 
 function fileRank(filePath: string) {
-  if (filePath === 'extend.yml') return 0;
+  if (filePath === 'extend.yaml') return 0;
   if (filePath === 'package.json') return 1;
   return filePath.startsWith('src/') ? 2 : 3;
 }

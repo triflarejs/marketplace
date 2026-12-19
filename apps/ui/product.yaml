@@ -11,7 +11,7 @@ extend:
   name: "Triflare Extend"
   package: "@triflarejs/extend"
   command: "extend"
-  configFilename: "extend.yml"
+  configFilename: "extend.yaml"
 branding:
   colors:
     primary: "#FFEA35"

@@ -1,4 +1,4 @@
-// Marketplace metadata lists from extend.yml. Kept in step with the API and
+// Marketplace metadata lists from extend.yaml. Kept in step with the API and
 // Extend CLI copies; tests in each repo pin the same values.
 
 export const CATEGORIES = [

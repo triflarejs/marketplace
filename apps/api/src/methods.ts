@@ -21,7 +21,7 @@ const UNVERSIONED = new Map([
   ['/ready', ['GET']],
   ['/problems', ['GET']],
   ['/problems/{slug}', ['GET']],
-  ['/openapi/v1.yml', ['GET']],
+  ['/openapi/v1.yaml', ['GET']],
 ]);
 
 function compile(template) {

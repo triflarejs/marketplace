@@ -196,7 +196,7 @@ test('derived manifest validation rejects bad metadata', async () => {
   const ns = owner.user.namespace;
   const { projectTarball } = await import('./helpers.ts');
 
-  // extend.yml extension.id must match the route id.
+  // extend.yaml extension.id must match the route id.
   const mismatched = await projectTarball({ id: 'other', version: '1.0.0' });
   const bad = await request(app)
     .post(apiPath(`/@${ns}/expected/versions`))
@@ -233,7 +233,7 @@ test('extension.isUnsandboxed must be a boolean when provided', async () => {
   assert.equal(res.body.errors[0].field, 'extension.isUnsandboxed');
 });
 
-test('legacy JSON publishes are rejected with 415, and missing extend.yml with 422', async () => {
+test('legacy JSON publishes are rejected with 415, and missing extend.yaml with 422', async () => {
   const owner = await signupAndAccept(app, uniqNs());
   const ns = owner.user.namespace;
 
@@ -244,7 +244,7 @@ test('legacy JSON publishes are rejected with 415, and missing extend.yml with 4
   assert.equal(legacy.status, 415);
   assert.match(legacy.body.detail, /gzip tarball/);
 
-  // Build a tar without extend.yml.
+  // Build a tar without extend.yaml.
   const { mkdir, mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const os = await import('node:os');
@@ -261,7 +261,7 @@ test('legacy JSON publishes are rejected with 415, and missing extend.yml with 4
       .set('Content-Type', 'application/gzip')
       .send(tarball);
     assert.equal(res.status, 422);
-    assert.ok(res.body.errors.some((e) => e.field === 'extend.yml'));
+    assert.ok(res.body.errors.some((e) => e.field === 'extend.yaml'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -282,7 +282,7 @@ test('source tarballs over the byte cap are refused with 413', async () => {
   try {
     await mkdir(join(dir, 'src'), { recursive: true });
     await writeFile(
-      join(dir, 'extend.yml'),
+      join(dir, 'extend.yaml'),
       'entryPoint: src/index.js\nname: big\nversion: 1.0.0\nlicense: MIT\ndescription: big\n' +
         'extension:\n  id: big\n  name: Big\n  color1: "#000000"\n' +
         'blocks:\n  - opcode: hello\n    blockType: command\n    text: hi\n',

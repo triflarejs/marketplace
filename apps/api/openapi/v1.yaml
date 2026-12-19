@@ -9,7 +9,7 @@ info:
     Triflare Marketplace is a registry for publishing and discovering
     TurboWarp extensions built with Triflare Extend. Packages are namespaced
     to their publishing account (`@namespace/id`) and versioned with SemVer.
-    Publishing sends a gzipped tarball of the extension project (`extend.yml`
+    Publishing sends a gzipped tarball of the extension project (`extend.yaml`
     plus sources); the registry validates the manifest and compiles the
     extension itself in a sandboxed build, so the reviewed source is exactly
     what produces the served blob.
@@ -112,7 +112,7 @@ info:
 
     Liveness, readiness, the problem catalogue, the spec, and a links index sit
     at the origin root rather than under `/v1`: `/health`, `/ready`,
-    `/problems`, `/problems/{slug}`, `/openapi/v1.yml`, and `/docs`. They
+    `/problems`, `/problems/{slug}`, `/openapi/v1.yaml`, and `/docs`. They
     describe the instance, not a versioned resource.
 servers:
   - url: https://{host}/v1
@@ -3428,7 +3428,7 @@ paths:
         namespace, description, and tags, case- and diacritic-insensitively; it is
         the same filter `/search` applies, and the supported way to search.
         `category`, `tag`, and `target` narrow the same listing to metadata
-        declared in extend.yml; `target` also keeps extensions that declare no
+        declared in extend.yaml; `target` also keeps extensions that declare no
         targets (all editors).
       parameters:
         - $ref: '#/components/parameters/TextQuery'
@@ -3953,7 +3953,7 @@ paths:
       operationId: getMeta
       tags: [Open]
       security: []
-      description: Name, version, tagline, and homepage read from product.yml through @triflarejs/libproduct.
+      description: Name, version, tagline, and homepage read from product.yaml through @triflarejs/libproduct.
       responses:
         '200':
           description: Product info
@@ -4062,19 +4062,19 @@ paths:
       operationId: publishVersion
       tags: [Userspace]
       description: >
-        Uploads a gzipped tarball of the extension project (`extend.yml`, sources,
+        Uploads a gzipped tarball of the extension project (`extend.yaml`, sources,
         `package.json` with `"type": "module"`). The server validates the
         manifest against the path, then compiles the project in a sandboxed
         child process (no network, bounded filesystem/memory/time) and stages
         the result for moderation; the build log and any static-analysis
         `warnings` ride along in the queue entry.
         A release the scan flags (including `build.before`/`build.after` hooks
-        in `extend.yml`) is held as `pending` even for an account that has
+        in `extend.yaml`) is held as `pending` even for an account that has
         published before, and its build is deferred until an admin approves the
         source. A caller's first-ever publish is held as well; once an admin
         approves it, other publishes go straight to `published`. Only one
         `pending`/`staging` version per owner may exist at a time. The
-        version in `extend.yml` must be valid SemVer strictly greater than
+        version in `extend.yaml` must be valid SemVer strictly greater than
         the current highest version for this package. Requires the `publish`
         scope (sessions satisfy this implicitly). A legacy JSON body gets
         `415`.
@@ -6018,7 +6018,7 @@ components:
         Matches TurboWarp's own documented rule for extension `id`s: only
         `a-z` and `0-9`, no spaces or special characters. The 64-char cap
         is Triflare Marketplace's own storage/URL-length limit, not a TurboWarp
-        requirement. extend.yml's `extension.id` field has no pattern
+        requirement. extend.yaml's `extension.id` field has no pattern
         constraint today; the `extend` CLI's own validation should be
         tightened to match this rather than the other way around.
     Role:
@@ -6713,7 +6713,7 @@ components:
     Manifest:
       type: object
       required: [id, name, version, license, description]
-      description: Mirrors the fields in extend.yml that Triflare Marketplace needs to store; not the whole manifest.
+      description: Mirrors the fields in extend.yaml that Triflare Marketplace needs to store; not the whole manifest.
       properties:
         id: { $ref: '#/components/schemas/ExtensionId' }
         name: { type: string }
@@ -6839,16 +6839,16 @@ components:
         category:
           type: ['string', 'null']
           enum: [blocks, ui, input, audio, graphics, data, network, utility, game, other, null]
-          description: Marketplace category from extend.yml, or `null` when omitted.
+          description: Marketplace category from extend.yaml, or `null` when omitted.
         tags:
           type: array
           items: { type: string }
-          description: Marketplace tags from extend.yml.
+          description: Marketplace tags from extend.yaml.
         targets:
           type: array
           items: { type: string, enum: [turbowarp, penguinmod, mistwarp] }
           description: >
-            Editors from extend.yml `targets`. Empty means all three editors.
+            Editors from extend.yaml `targets`. Empty means all three editors.
         rating:
           $ref: '#/components/schemas/RatingSummary'
 
@@ -6865,7 +6865,7 @@ components:
             isUnsandboxed:
               type: ['boolean', 'null']
               description: >
-                Whether extend.yml declared `extension.isUnsandboxed: true`. `null` means the
+                Whether extend.yaml declared `extension.isUnsandboxed: true`. `null` means the
                 project did not declare the field.
             versions:
               type: array
@@ -6901,7 +6901,7 @@ components:
           { type: string, format: date-time, description: Absent while pending or rejected. }
         changelog:
           type: string
-          description: Release notes from extend.yml `changelog`; absent when empty.
+          description: Release notes from extend.yaml `changelog`; absent when empty.
         sourcePublic:
           type: boolean
           description: 'Present and true when the author published this release with `publicSource: true`.'
@@ -6993,7 +6993,7 @@ components:
         version:
           {
             type: string,
-            description: Product version from product.yml through @triflarejs/libproduct.,
+            description: Product version from product.yaml through @triflarejs/libproduct.,
           }
         tagline: { type: string }
         homepage: { type: string }

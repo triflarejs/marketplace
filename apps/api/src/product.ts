@@ -42,7 +42,7 @@ const FALLBACK_EXTEND: ExtendSection = {
   name: 'Triflare Extend',
   package: '@triflarejs/extend',
   command: 'extend',
-  configFilename: 'extend.yml',
+  configFilename: 'extend.yaml',
 };
 
 const FALLBACK_COLORS = {
@@ -85,7 +85,7 @@ const defaults = getProductSection(
   FALLBACK_DEFAULTS as unknown as Record<string, unknown>,
 ) as unknown as DefaultsSection;
 
-// Every user-facing name and default comes from product.yml, so a rebrand is a
+// Every user-facing name and default comes from product.yaml, so a rebrand is a
 // one-file change and a stale literal can't survive a rename.
 export const product: MarketplaceProduct = {
   ...manifest,
@@ -111,7 +111,7 @@ export function extendConfigFilename() {
 }
 
 // A header-safe, metric-safe, lowercase form of the product name. Renaming the
-// product in product.yml carries through to the user agent, the webhook headers,
+// product in product.yaml carries through to the user agent, the webhook headers,
 // and the Prometheus metric prefix.
 export function productSlug() {
   return product.name

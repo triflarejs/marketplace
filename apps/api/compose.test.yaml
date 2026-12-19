@@ -3,10 +3,10 @@
 # volume, so this is a one-time start per machine rather than something to
 # re-run before every test:
 #
-#   docker compose -f compose.test.yml up -d
+#   docker compose -f compose.test.yaml up -d
 #
 # Its own compose project (`triflare-test`, not the directory's `triflare`) so
-# its up/down never touches a compose.example.yml stack running from the same
+# its up/down never touches a compose.example.yaml stack running from the same
 # checkout, or vice versa.
 name: triflare-test
 

@@ -15,7 +15,7 @@ export default defineConfig({
   // The dev server listens on the port in config.yaml. The production entry
   // point (server.ts) reads the same file.
   server: { port: config.port },
-  // product.yml is loaded once here with libproduct and inlined into both
+  // product.yaml is loaded once here with libproduct and inlined into both
   // bundles, so the app reads its identity from `@/lib/product` without a
   // loader or a fetch.
   define: {

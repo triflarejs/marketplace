@@ -14,8 +14,8 @@ on:
       - 'tsconfig*.json'
       - 'scripts/**'
       - '.releaserc.json'
-      - 'docker-compose.yml'
-      - '.github/workflows/ci.yml'
+      - 'docker-compose.yaml'
+      - '.github/workflows/ci.yaml'
   pull_request:
     branches: [latest, beta, alpha]
     paths:
@@ -29,8 +29,8 @@ on:
       - 'tsconfig*.json'
       - 'scripts/**'
       - '.releaserc.json'
-      - 'docker-compose.yml'
-      - '.github/workflows/ci.yml'
+      - 'docker-compose.yaml'
+      - '.github/workflows/ci.yaml'
 
 concurrency:
   group: ci-${{ github.ref }}

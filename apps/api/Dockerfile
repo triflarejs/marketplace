@@ -16,7 +16,7 @@ COPY apps/ui/package.json ./apps/ui/package.json
 # the schema, the migrations directory it points at, and the config that
 # supplies the datasource, so all three have to be on disk before the install.
 COPY apps/api/prisma ./apps/api/prisma
-COPY apps/api/prisma.config.ts apps/api/product.yml ./apps/api/
+COPY apps/api/prisma.config.ts apps/api/product.yaml ./apps/api/
 COPY tsconfig.base.json ./tsconfig.base.json
 RUN npm ci --workspace apps/api && npm cache clean --force
 
@@ -33,7 +33,7 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/ui/package.json ./apps/ui/package.json
 COPY apps/api/prisma ./apps/api/prisma
-COPY apps/api/prisma.config.ts apps/api/product.yml ./apps/api/
+COPY apps/api/prisma.config.ts apps/api/product.yaml ./apps/api/
 # The server starts Prisma's CLI through `node` itself, so the runtime never
 # runs npm. Removing the global copy also removes the dependency tree bundled
 # with it, which is npm's own and lags the versions the lockfile pins.

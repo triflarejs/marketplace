@@ -199,15 +199,15 @@ test('the process endpoints answer at the origin root', async () => {
   const index = await request(app).get('/').expect(200);
   assert.equal(index.body.apiRoot, apiPath(''));
   assert.equal(index.body._links.extensions, apiPath('/extensions'));
-  assert.equal(index.body.openapi, '/openapi/v1.yml');
+  assert.equal(index.body.openapi, '/openapi/v1.yaml');
 });
 
 test('the running spec and a docs page are served', async () => {
-  const spec = await request(app).get('/openapi/v1.yml').expect(200);
+  const spec = await request(app).get('/openapi/v1.yaml').expect(200);
   assert.match(spec.headers['content-type'], /application\/yaml/);
   assert.match(spec.text, /^openapi: '3\.1\.0'/);
 
   const docs = await request(app).get('/docs').expect(200);
   assert.match(docs.headers['content-type'], /text\/html/);
-  assert.match(docs.text, /\/openapi\/v1\.yml/);
+  assert.match(docs.text, /\/openapi\/v1\.yaml/);
 });

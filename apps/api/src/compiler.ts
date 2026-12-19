@@ -10,6 +10,7 @@ import {
   inside,
   openNoFollow,
 } from './safe-fs.ts';
+import { extendConfigFilename } from './product.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_LOG_BYTES = 16384;
@@ -175,7 +176,7 @@ function capLog(text, dropped) {
 
 // Compile an extracted project in place. Runs `extend build` in a child process
 // with filesystem, address-space, and wall-time limits; returns the compiled bytes and
-// the build log. `outFile` is forced so an extend.yml with outputPath cannot move
+// the build log. `outFile` is forced so an extend.yaml with outputPath cannot move
 // the build outside the sandbox directory.
 // `allowBuildHooks` is set only when a moderator has approved a project that
 // declares build.before/build.after: those hooks spawn shell commands, which
@@ -250,6 +251,8 @@ export async function compileProject(
       ...(allowBuildHooks ? ['--allow-child-process'] : []),
       cli,
       'build',
+      '-c',
+      extendConfigFilename(),
       '-o',
       output,
     ];

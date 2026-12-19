@@ -11,7 +11,7 @@ Precedence: explicit user instructions beat this file. The nearest AGENTS.md to 
 - npm workspace (`npm` with `package-lock.json`), Node.js 26.13 or newer. Two apps: `apps/api` is the Express 5 + Prisma 7 (PostgreSQL) API; `apps/ui` is the React Router 8 + React 19 + Vite frontend. Run commands from the repo root.
 - Database schema source: `apps/api/prisma/schema.prisma`. New migrations go in `apps/api/prisma/migrations/<name>/migration.sql`. The SQL files in `apps/api/migrations/` are the frozen pre-Prisma history used only by the adoption bridge in `apps/api/src/db.ts`; do not add files there. The server applies pending migrations at boot through `runMigrations`.
 - Generated code: the Prisma client in `apps/api/prisma/generated/` and the React Router types in `apps/ui/.react-router/`. Never edit them. Change the source, then run `npm run generate -w apps/api` (Prisma) or `npm run typecheck -w apps/ui` (React Router types).
-- Product identity, defaults, and branding come from each app's `product.yml` through `@triflarejs/libproduct`. Runtime settings come from each app's `config.yaml`; there are no environment-variable overrides. The HTTP contract is `apps/api/openapi/v1.yml`.
+- Product identity, defaults, and branding come from each app's `product.yaml` through `@triflarejs/libproduct`. Runtime settings come from each app's `config.yaml`; there are no environment-variable overrides. The HTTP contract is `apps/api/openapi/v1.yaml`.
 - UI design system: tokens and theme are in `apps/ui/src/index.css` (plus `src/styles/shadcn.css`); components are in `apps/ui/src/components/ui` (shadcn style `base-nova` over `@base-ui/react`); icons are `lucide-react`; the font is Roboto. Use these tokens and components.
 - Dependency direction: `apps/ui` never imports `apps/api` source. It calls the API through `apps/ui/src/lib/api`, `api.server.ts`, and the `__api` RPC route. Server-only UI modules end in `.server.ts`. There is no shared workspace package; API types live in `apps/ui/src/lib/api/types.ts`.
 - Canonical examples:
@@ -20,7 +20,7 @@ Precedence: explicit user instructions beat this file. The nearest AGENTS.md to 
   - Driver: `apps/api/src/drivers/` (`registry.ts`, `config.ts`, `host.ts`).
   - Tests: API in `apps/api/test/` (for example `admin-drivers.test.ts`) with helpers in `test/helpers.ts`; UI unit tests in `apps/ui/test/`; browser tests in `apps/ui/tests/e2e/` against `tests/mock-api.mjs`.
 - Tests use `rstack/test` and `node:assert/strict` (API HTTP tests use `supertest`). Do not add another test runner. API tests need the PostgreSQL test database (see commands).
-- Releases run semantic-release on pushes to `latest`, `beta`, and `alpha`; it updates `package.json`, `apps/*/package.json`, `apps/*/product.yml`, and `CHANGELOG.md` from conventional commits.
+- Releases run semantic-release on pushes to `latest`, `beta`, and `alpha`; it updates `package.json`, `apps/*/package.json`, `apps/*/product.yaml`, and `CHANGELOG.md` from conventional commits.
 - Off limits without human approval: editing an already-applied migration, version bumps or tags, hand edits to `package-lock.json`, CI workflows (`.github/workflows/`), `LICENSE`, and secrets or real `config.yaml` values.
 
 ## 2. Commands
@@ -31,7 +31,7 @@ Precedence: explicit user instructions beat this file. The nearest AGENTS.md to 
 | Dev server (API, port 3000)         | `npm run dev -w apps/api`                           |
 | Dev server (UI, port 3001)          | `npm run dev -w apps/ui`                            |
 | Local stack with Docker             | `docker compose up -d --build` (needs `.env`)       |
-| Start the test database             | `docker compose -f apps/api/compose.test.yml up -d` |
+| Start the test database             | `docker compose -f apps/api/compose.test.yaml up -d` |
 | Run one test file (while iterating) | `npx rs test <path/to/file.test.ts>`                |
 | Run all tests                       | `npm test`                                          |
 | Format, lint, and typecheck         | `npm run check`                                     |

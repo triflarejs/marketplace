@@ -78,7 +78,7 @@ test('public source files, file reads, traversal, and diff', async () => {
   assert.match(listed.body.digest, /^[0-9a-f]{64}$/);
   assert.equal(listed.body.review, null);
   const paths = listed.body.files.map((file) => file.path);
-  assert.ok(paths.includes('extend.yml'));
+  assert.ok(paths.includes('extend.yaml'));
   assert.ok(paths.includes('package.json'));
   assert.ok(paths.includes('src/index.js'));
   for (const file of listed.body.files) {

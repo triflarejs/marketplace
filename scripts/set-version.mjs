@@ -3,7 +3,7 @@
  * Write the version semantic-release computed into both apps.
  *
  * The root package.json belongs to @semantic-release/npm. Each app publishes
- * its version through its own package.json and product.yml, so this script
+ * its version through its own package.json and product.yaml, so this script
  * keeps those in step with the release before the commit is made.
  */
 import fs from 'node:fs';
@@ -36,14 +36,14 @@ function setPackageVersion(dir) {
 }
 
 /**
- * Replace the `version:` line in product.yml, keeping its quote style. A YAML
+ * Replace the `version:` line in product.yaml, keeping its quote style. A YAML
  * round-trip would drop the file's comments, so the line is rewritten in place.
  */
 function setProductVersion(dir) {
-  const file = path.join(ROOT, dir, 'product.yml');
+  const file = path.join(ROOT, dir, 'product.yaml');
   const source = fs.readFileSync(file, 'utf8');
   if (!/^version:.*$/m.test(source)) {
-    throw new Error(`${dir}/product.yml has no version: line to update`);
+    throw new Error(`${dir}/product.yaml has no version: line to update`);
   }
   const next = source.replace(
     /^(version:\s*)(['"]?)([^'"\s]+)\2\s*$/m,

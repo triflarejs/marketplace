@@ -23,8 +23,8 @@ log.step = () => {};
 log.debug = () => {};
 
 // Every test builds its URL from the API root the product actually ships with
-// (product.yml -> defaults.apiRoot) instead of restating a literal, so moving
-// the API to /v1 is a one-line change in product.yml instead of a sweep over
+// (product.yaml -> defaults.apiRoot) instead of restating a literal, so moving
+// the API to /v1 is a one-line change in product.yaml instead of a sweep over
 // the suite.
 const configuredRoot = normalizeApiRoot(DEFAULTS.apiRoot);
 const apiRootPrefix = configuredRoot ? `/${configuredRoot}` : '';
@@ -160,7 +160,7 @@ function describeBootFailure(error, url) {
   if (error?.code === '3D000') {
     return (
       `the test database "${database}" does not exist.\n\n` +
-      '`docker compose -f compose.test.yml up -d` starts the test Postgres,\n' +
+      '`docker compose -f compose.test.yaml up -d` starts the test Postgres,\n' +
       'and its POSTGRES_DB setting creates the database on first boot.'
     );
   }
@@ -176,7 +176,7 @@ function describeBootFailure(error, url) {
     const detail = chain.map((e) => e?.message).find(Boolean) ?? connectCode;
     return (
       `the test database at ${shown} is not reachable (${detail}).\n\n` +
-      'The suite needs a Postgres container; `docker compose -f compose.test.yml\n' +
+      'The suite needs a Postgres container; `docker compose -f compose.test.yaml\n' +
       'up -d` starts one. If your database lives elsewhere, point\n' +
       'TRIFLARE_TEST_DATABASE_URL at it.'
     );
@@ -474,7 +474,7 @@ function scalar(value) {
 }
 
 // Builds a minimal but valid extension project and returns its gzipped tarball.
-// opts maps to extend.yml fields: id, name, version, description, author,
+// opts maps to extend.yaml fields: id, name, version, description, author,
 // license, color1/color2/color3, isUnsandboxed, blockType, blockText,
 // entryPoint, buildHooks ({ before, after } command lists). isUnsandboxed is
 // omitted unless the caller passes it, so tests can tell "undeclared" from an
@@ -490,7 +490,7 @@ export async function projectTarball(opts: any = {}) {
   const blockText = opts.blockText ?? 'hello';
   const entryPoint = opts.entryPoint ?? 'src/index.js';
   const code = opts.code ?? '// default';
-  // The opcode declared in extend.yml. When it differs from the exported
+  // The opcode declared in extend.yaml. When it differs from the exported
   // handler name ("hello"), the compiler fails: no handler for the opcode.
   const opcode = opts.opcode ?? 'hello';
 
@@ -553,14 +553,14 @@ export async function projectTarball(opts: any = {}) {
 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'triflare-proj-'));
   try {
-    await writeFile(path.join(dir, 'extend.yml'), yml);
+    await writeFile(path.join(dir, 'extend.yaml'), yml);
     await writeFile(
       path.join(dir, 'package.json'),
       JSON.stringify({ name: id, version, type: 'module', private: true }),
     );
     await mkdir(path.join(dir, path.dirname(entryPoint)), { recursive: true });
     await writeFile(path.join(dir, entryPoint), entry);
-    return await createTarballBuffer(dir, ['extend.yml', 'package.json', entryPoint]);
+    return await createTarballBuffer(dir, ['extend.yaml', 'package.json', entryPoint]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

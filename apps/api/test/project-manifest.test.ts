@@ -16,7 +16,7 @@ function project(extension: any = {}, rest: any = {}) {
   };
 }
 
-test('isUnsandboxed is carried through from extend.yml to the manifest', () => {
+test('isUnsandboxed is carried through from extend.yaml to the manifest', () => {
   const { errors, manifest } = manifestFromProject(project({ isUnsandboxed: true }), 'probe');
   assert.deepEqual(errors, []);
   assert.equal((manifest as any).isUnsandboxed, true);

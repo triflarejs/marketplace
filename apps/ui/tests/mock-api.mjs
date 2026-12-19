@@ -600,16 +600,16 @@ function sourceArchive(files) {
 
 const archives = {
   "0.1.0": sourceArchive({
-    "extend.yml": "id: myextension\n",
+    "extend.yaml": "id: myextension\n",
     "src/index.ts": 'export const greeting = "hello"\n',
   }),
   "0.2.0": sourceArchive({
-    "extend.yml": "id: myextension\n",
+    "extend.yaml": "id: myextension\n",
     "src/index.ts": 'export const greeting = "hello world"\n',
     "src/extra.ts": "export const extra = true\n",
   }),
   "0.3.0": sourceArchive({
-    "extend.yml": "id: myextension\n",
+    "extend.yaml": "id: myextension\n",
     "src/index.ts": 'export const greeting = "hello reviewers"\n',
     "src/extra.ts": "export const extra = true\n",
   }),
@@ -798,7 +798,7 @@ function updateFollow(req, res, kind, namespace, id) {
 }
 
 const mockSourceFiles = [
-  { path: "extend.yml", size: 120, sha256: "a".repeat(64), binary: false },
+  { path: "extend.yaml", size: 120, sha256: "a".repeat(64), binary: false },
   { path: "src/index.js", size: 180, sha256: "b".repeat(64), binary: false },
 ]
 
@@ -2546,7 +2546,7 @@ function handle(req, res) {
         if (/^\/[^/]+\/source\/file$/.test(rest) && req.method === "GET") {
           const requested = url.searchParams.get("path")
           const filePath =
-            requested === "src/index.js" ? "src/index.js" : "extend.yml"
+            requested === "src/index.js" ? "src/index.js" : "extend.yaml"
           return json(res, 200, {
             digest: "c".repeat(64),
             review: null,

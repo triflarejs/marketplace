@@ -87,7 +87,7 @@ should be the only thing that reaches them. If your proxy runs in another
 container, put it on the same network and remove the loopback port bindings.
 Do not publish these ports directly to the internet.
 
-The repository's root `docker-compose.yml` is a local development example. It
+The repository's root `docker-compose.yaml` is a local development example. It
 builds from source and is not a deployment template.
 
 ## First-run setup

@@ -21,7 +21,7 @@ const TAG_PATTERN = /^[a-z0-9-]{1,24}$/;
 const MAX_TAGS = 8;
 const MAX_CHANGELOG = 4000;
 
-// Derive the publish manifest from extend.yml. The registry no longer accepts
+// Derive the publish manifest from extend.yaml. The registry no longer accepts
 // pre-compiled code: the manifest is whatever the project declares so a review
 // of the source is a review of the artifact.
 // Extend always emits color1 in getInfo(), using the product primary when the

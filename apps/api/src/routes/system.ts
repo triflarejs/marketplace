@@ -60,7 +60,7 @@ export function makeSystemRouter({ config, db }) {
     res.json(problem);
   });
 
-  router.get('/openapi/v1.yml', (req, res) => {
+  router.get('/openapi/v1.yaml', (req, res) => {
     const body = readSpec();
     res.set('Content-Type', 'application/yaml; charset=utf-8');
     res.set('Cache-Control', 'public, max-age=300');
@@ -68,7 +68,7 @@ export function makeSystemRouter({ config, db }) {
   });
 
   router.get('/docs', (req, res) => {
-    const specUrl = '/openapi/v1.yml';
+    const specUrl = '/openapi/v1.yaml';
     const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -109,7 +109,7 @@ does not bundle a UI, so it stays a few hundred bytes and works offline.</p>
       tagline: product.tagline,
       apiRoot: root || '/',
       docs: '/docs',
-      openapi: '/openapi/v1.yml',
+      openapi: '/openapi/v1.yaml',
       problems: '/problems',
       health: '/health',
       ready: '/ready',

@@ -12,7 +12,7 @@ extend:
   name: 'Triflare Extend'
   package: '@triflarejs/extend'
   command: 'extend'
-  configFilename: 'extend.yml'
+  configFilename: 'extend.yaml'
 
 # Branding
 branding:

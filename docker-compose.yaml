@@ -24,7 +24,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
     ports:
       # Loopback only, so a dev server running on the host can reach it. This
-      # collides with apps/api/compose.test.yml, which publishes 5432 too; stop
+      # collides with apps/api/compose.test.yaml, which publishes 5432 too; stop
       # one of them before starting the other.
       - '127.0.0.1:5432:5432'
     healthcheck:

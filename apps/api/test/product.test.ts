@@ -15,7 +15,7 @@ after(async () => {
   await (await boot()).db.$disconnect();
 });
 
-test('product.yml loads with required fields', () => {
+test('product.yaml loads with required fields', () => {
   assert.equal(product.name, 'Triflare Marketplace');
   assert.ok(product.version);
   assert.ok(product.tagline);
@@ -24,19 +24,19 @@ test('product.yml loads with required fields', () => {
   assert.ok(product.defaults?.apiRoot);
 });
 
-test('product.yml version matches package.json', () => {
+test('product.yaml version matches package.json', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(product.version, pkg.version);
 });
 
-test('product.yml carries the libproduct theme and custom sections', () => {
+test('product.yaml carries the libproduct theme and custom sections', () => {
   assert.equal(product.theme.accent, '#FFEA35');
   assert.equal(product.theme.accentSecondary, '#F1C40F');
   assert.equal(product.extend.package, '@triflarejs/extend');
-  assert.equal(product.extend.configFilename, 'extend.yml');
+  assert.equal(product.extend.configFilename, 'extend.yaml');
 });
 
-test('product.yml carries the brand palette', () => {
+test('product.yaml carries the brand palette', () => {
   assert.deepEqual(brandingColors(), {
     primary: '#FFEA35',
     secondary: '#F1C40F',
@@ -74,7 +74,7 @@ test('brandText stays plain text when the stream cannot show color', () => {
   }
 });
 
-test('config DEFAULTS.apiRoot is sourced from product.yml', () => {
+test('config DEFAULTS.apiRoot is sourced from product.yaml', () => {
   assert.equal(DEFAULTS.apiRoot, product.defaults.apiRoot);
 });
 

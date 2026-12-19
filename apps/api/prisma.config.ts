@@ -17,7 +17,7 @@ try {
   const { manifest } = await loadOwnProductManifest(import.meta.url);
   filename = getProductValue(manifest, 'defaults.configFilename', filename);
 } catch {
-  // A checkout without product.yml keeps the conventional filename.
+  // A checkout without product.yaml keeps the conventional filename.
 }
 
 function readDatabaseUrl() {

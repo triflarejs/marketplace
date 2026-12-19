@@ -3,7 +3,7 @@
 #
 #   cd apps/api
 #   printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
-#   docker compose -f compose.example.yml up --build
+#   docker compose -f compose.example.yaml up --build
 #
 # Enter the same password when the setup screen asks for the database URL.
 services:

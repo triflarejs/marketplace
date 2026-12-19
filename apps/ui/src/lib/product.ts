@@ -23,7 +23,7 @@ export interface ProductExtra {
 
 export type UiProduct = ProductManifest & { extra: ProductExtra }
 
-// Replaced at build time with the libproduct manifest from product.yml; see
+// Replaced at build time with the libproduct manifest from product.yaml; see
 // vite.config.ts. Components can read it directly instead of threading it
 // through a loader.
 declare const __PRODUCT__: UiProduct
@@ -38,7 +38,7 @@ const FALLBACK_EXTEND = {
   name: "Triflare Extend",
   package: "@triflarejs/extend",
   command: "extend",
-  configFilename: "extend.yml",
+  configFilename: "extend.yaml",
 }
 
 const extendSection = product.extra?.extend

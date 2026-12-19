@@ -75,7 +75,7 @@ test('leaves the sanctioned wrapper and unrelated identifiers alone', async () =
 
 test('reports build hooks in the project config as risky patterns', async () => {
   const dir = await writeProject({
-    'extend.yml': [
+    'extend.yaml': [
       'name: hooked',
       'build:',
       '  before:',
@@ -86,12 +86,12 @@ test('reports build hooks in the project config as risky patterns', async () => 
     ].join('\n'),
   });
   try {
-    const warnings = await scanSourceWarnings(dir, ['extend.yml']);
+    const warnings = await scanSourceWarnings(dir, ['extend.yaml']);
     assert.deepEqual(
       warnings.map((warning) => [warning.code, warning.file, warning.line]),
       [
-        ['build-hook', 'extend.yml', 4],
-        ['build-hook', 'extend.yml', 6],
+        ['build-hook', 'extend.yaml', 4],
+        ['build-hook', 'extend.yaml', 6],
       ],
     );
     assert.match(warnings[0].message, /npm run generate/);
@@ -103,11 +103,11 @@ test('reports build hooks in the project config as risky patterns', async () => 
 
 test('ignores files that are not JavaScript source', async () => {
   const dir = await writeProject({
-    'extend.yml': 'description: fetch("http://example.com")\n',
+    'extend.yaml': 'description: fetch("http://example.com")\n',
     'README.md': 'See http://example.com for details.\n',
   });
   try {
-    assert.deepEqual(await scanSourceWarnings(dir, ['extend.yml', 'README.md']), []);
+    assert.deepEqual(await scanSourceWarnings(dir, ['extend.yaml', 'README.md']), []);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

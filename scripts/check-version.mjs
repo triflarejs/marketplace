@@ -46,7 +46,7 @@ expect('package-lock.json packages[""]', rootLock.packages?.['']?.version);
 
 for (const dir of APPS) {
   expect(`${dir}/package.json`, readJson(`${dir}/package.json`).version);
-  expect(`${dir}/product.yml`, productVersion(`${dir}/product.yml`));
+  expect(`${dir}/product.yaml`, productVersion(`${dir}/product.yaml`));
 }
 
 if (failures.length > 0) {
@@ -56,5 +56,5 @@ if (failures.length > 0) {
 }
 
 process.stdout.write(
-  `[marketplace] ${version} matches the workspace lockfile, both app manifests, and product.yml\n`,
+  `[marketplace] ${version} matches the workspace lockfile, both app manifests, and product.yaml\n`,
 );

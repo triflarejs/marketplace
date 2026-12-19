@@ -33,9 +33,9 @@
           "package.json",
           "package-lock.json",
           "apps/api/package.json",
-          "apps/api/product.yml",
+          "apps/api/product.yaml",
           "apps/ui/package.json",
-          "apps/ui/product.yml"
+          "apps/ui/product.yaml"
         ],
         "message": "chore(release): ${nextRelease.version}\n\n${nextRelease.notes}"
       }

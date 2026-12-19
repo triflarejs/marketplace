@@ -40,7 +40,7 @@ const PATTERNS = [
   },
 ];
 
-// Build hooks are shell commands in extend.yml that run wherever the project is
+// Build hooks are shell commands in extend.yaml that run wherever the project is
 // built, including this server, so they are reported next to the source
 // patterns even though they live in YAML rather than JavaScript.
 const BUILD_HOOK_PHASES = [
