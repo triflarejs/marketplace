@@ -11,6 +11,16 @@ import { createTarballBuffer } from '../src/tarball.ts';
 import { DEFAULTS } from '../src/config.ts';
 import { normalizeApiRoot } from '../src/util.ts';
 import { createAuthenticator } from './fake-authenticator.ts';
+import { log } from '../src/logging.ts';
+
+// Application logs go straight to stdout/stderr, so every passing test would
+// otherwise print them. Tests that inspect log calls replace these methods.
+log.info = () => {};
+log.ok = () => {};
+log.warn = () => {};
+log.error = () => {};
+log.step = () => {};
+log.debug = () => {};
 
 // Every test builds its URL from the API root the product actually ships with
 // (product.yml -> defaults.apiRoot) instead of restating a literal, so moving
@@ -278,24 +288,73 @@ function isDeadlock(error) {
   return text.includes('40P01') || /deadlock/i.test(text);
 }
 
+// Children before parents, so deleting every table needs no CASCADE. DELETE is
+// much cheaper here than TRUNCATE: TRUNCATE rewrites each table's relation file
+// and waits for fsync, which cost about 180ms per reset on the test Postgres.
+const RESET_TABLES = [
+  'AutomationTokens',
+  'Sessions',
+  'Versions',
+  'RateLimitEntries',
+  'Notifications',
+  'AuditLog',
+  'DistTags',
+  'ExtensionOwnerInvites',
+  'ExtensionOwners',
+  'ExtensionTransfers',
+  'OidcFlows',
+  'OrganizationOwners',
+  'AuthIdentities',
+  'MfaChallenges',
+  'MfaBackupCodes',
+  'Passkeys',
+  'Reports',
+  'CollectionItems',
+  'Reviews',
+  'Extensions',
+  'DeviceCodes',
+  'AuthChallenges',
+  'IdempotencyKeys',
+  'Collections',
+  'Follows',
+  'Users',
+  'LegalDocuments',
+  'DownloadEvents',
+  'ExtensionDailyDownloads',
+  'ExtensionVersionDailyDownloads',
+  'ViewEvents',
+  'ImpressionEvents',
+  'ExtensionDailyViews',
+  'ExtensionDailyImpressions',
+  'ExtensionVersionDailyViews',
+  'ExtensionVersionDailyImpressions',
+  'WebhookDeliveries',
+  'Webhooks',
+  'MailOutbox',
+  'ExtensionRedirects',
+  'ExtensionTombstones',
+  'SourceReviews',
+];
+
+// One implicit transaction resets every table and restarts the sequences, so a
+// test that asserts on `String(1)` still sees id 1.
+const RESET_SQL = [
+  ...RESET_TABLES.map((table) => `DELETE FROM "${table}"`),
+  `DO $$
+    DECLARE seq record;
+    BEGIN
+      FOR seq IN SELECT schemaname, sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP
+        PERFORM setval(format('%I.%I', seq.schemaname, seq.sequencename), 1, false);
+      END LOOP;
+    END
+  $$`,
+].join(';\n');
+
 export async function resetDb() {
   const { db } = await boot();
-  // One statement resets every table the suite writes to and restarts the
-  // sequences, so a test that asserts on `String(1)` still sees id 1.
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await db.$executeRawUnsafe(`
-        TRUNCATE TABLE "AutomationTokens", "Sessions", "Versions", "RateLimitEntries", "Notifications",
-        "Users", "LegalDocuments", "DownloadEvents", "ExtensionDailyDownloads", "ExtensionVersionDailyDownloads", "DistTags",
-        "ViewEvents", "ImpressionEvents", "ExtensionDailyViews", "ExtensionDailyImpressions",
-        "ExtensionVersionDailyViews", "ExtensionVersionDailyImpressions",
-        "WebhookDeliveries", "Webhooks", "AuthIdentities", "AuthChallenges", "MailOutbox", "OidcFlows",
-        "Passkeys", "MfaBackupCodes", "MfaChallenges", "DeviceCodes", "AuditLog", "ExtensionOwnerInvites",
-        "ExtensionOwners", "ExtensionRedirects", "ExtensionTombstones", "ExtensionTransfers", "Extensions",
-        "IdempotencyKeys", "Reports", "OrganizationOwners", "Reviews", "SourceReviews",
-        "Collections", "CollectionItems", "Follows"
-        RESTART IDENTITY CASCADE
-      `);
+      await db.$executeRawUnsafe(RESET_SQL);
       break;
     } catch (error) {
       if (attempt >= 5 || !isDeadlock(error)) throw error;

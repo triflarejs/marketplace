@@ -15,6 +15,7 @@ define.test({
   name: 'api',
   testEnvironment: 'node',
   include: ['test/**/*.test.ts'],
+  silent: 'passed-only',
   globalSetup: ['./test/global-setup.ts'],
   env: {
     TRIFLARE_TEST_DATABASE_URL: TEST_DATABASE_URL,

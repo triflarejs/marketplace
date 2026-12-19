@@ -156,7 +156,9 @@ function runCli(args, env) {
     const proc = spawn(process.execPath, [PRISMA_CLI, ...args, '--config', 'prisma.config.ts'], {
       cwd: path.join(moduleDir, '..'),
       env,
-      stdio: 'inherit',
+      // Tests call the migration path repeatedly; inheriting its CLI output
+      // floods the terminal with progress lines.
+      stdio: process.env.NODE_ENV === 'test' ? 'ignore' : 'inherit',
     });
     proc.on('error', reject);
     proc.on('close', (code) => {
