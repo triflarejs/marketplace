@@ -25,20 +25,20 @@ Precedence: explicit user instructions beat this file. The nearest AGENTS.md to 
 
 ## 2. Commands
 
-| Purpose                             | Command                                             |
-| ----------------------------------- | --------------------------------------------------- |
-| Install                             | `npm install` (also runs Prisma generate)           |
-| Dev server (API, port 3000)         | `npm run dev -w apps/api`                           |
-| Dev server (UI, port 3001)          | `npm run dev -w apps/ui`                            |
-| Local stack with Docker             | `docker compose up -d --build` (needs `.env`)       |
+| Purpose                             | Command                                              |
+| ----------------------------------- | ---------------------------------------------------- |
+| Install                             | `npm install` (also runs Prisma generate)            |
+| Dev server (API, port 3000)         | `npm run dev -w apps/api`                            |
+| Dev server (UI, port 3001)          | `npm run dev -w apps/ui`                             |
+| Local stack with Docker             | `docker compose up -d --build` (needs `.env`)        |
 | Start the test database             | `docker compose -f apps/api/compose.test.yaml up -d` |
-| Run one test file (while iterating) | `npx rs test <path/to/file.test.ts>`                |
-| Run all tests                       | `npm test`                                          |
-| Format, lint, and typecheck         | `npm run check`                                     |
-| Full validation before finishing    | `npm run check && npm test`                         |
-| Build both apps                     | `npm run build`                                     |
-| Regenerate the Prisma client        | `npm run generate -w apps/api`                      |
-| Browser tests (UI, Playwright)      | `npm run test:e2e -w apps/ui`                       |
+| Run one test file (while iterating) | `npx rs test <path/to/file.test.ts>`                 |
+| Run all tests                       | `npm test`                                           |
+| Format, lint, and typecheck         | `npm run check`                                      |
+| Full validation before finishing    | `npm run check && npm test`                          |
+| Build both apps                     | `npm run build`                                      |
+| Regenerate the Prisma client        | `npm run generate -w apps/api`                       |
+| Browser tests (UI, Playwright)      | `npm run test:e2e -w apps/ui`                        |
 
 While iterating, run one test file with `npx rs test apps/api/test/<name>.test.ts` or `npx rs test apps/ui/test/<name>.test.ts` from the repo root. Add `--project api` or `--project ui` to select a project. CI runs format check, lint, typecheck, tests, and build.
 
