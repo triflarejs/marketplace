@@ -1,7 +1,8 @@
-import type { ExtensionDetail, User } from "@/lib/api"
+import type { CollectionDetail, ExtensionDetail, User } from "@/lib/api"
 import type { ReactNode } from "react"
 
 import { UserAvatar } from "@/components/common/user-avatar"
+import { ExtensionIcon } from "@/components/extensions/extension-icon"
 import { formatDate, formatNumber } from "@/lib/format"
 import type { EmbedSize, EmbedTheme } from "@/lib/embeds"
 import { product } from "@/lib/product"
@@ -59,19 +60,26 @@ export function ExtensionEmbedCard({
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">
-            <a
-              href={`${origin}/@${extension.namespace}/${extension.id}`}
-              target="_top"
-              className="hover:underline"
-            >
-              {extension.name}
-            </a>
-          </p>
-          <p className="truncate font-mono text-2xs text-muted-foreground">
-            @{extension.namespace}/{extension.id}
-          </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+          <ExtensionIcon
+            name={extension.name}
+            color1={extension.color1}
+            size="sm"
+          />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">
+              <a
+                href={`${origin}/@${extension.namespace}/${extension.id}`}
+                target="_top"
+                className="hover:underline"
+              >
+                {extension.name}
+              </a>
+            </p>
+            <p className="truncate font-mono text-2xs text-muted-foreground">
+              @{extension.namespace}/{extension.id}
+            </p>
+          </div>
         </div>
         <span className="shrink-0 rounded-full border px-2 py-0.5 font-mono text-3xs text-muted-foreground">
           v{extension.version}
@@ -140,6 +148,65 @@ export function ProfileEmbedCard({
         </>
       ) : null}
       <Credit origin={origin} href={`/@${profile.namespace}`} />
+    </Card>
+  )
+}
+
+export function CollectionEmbedCard({
+  collection,
+  origin,
+  size,
+}: {
+  collection: CollectionDetail
+  origin: string
+  size: EmbedSize
+}) {
+  const resolved = collection.items.filter((item) => item.extension)
+  return (
+    <Card>
+      <p className="truncate text-sm font-medium">
+        <a
+          href={`${origin}/@${collection.namespace}/collections/${collection.slug}`}
+          target="_top"
+          className="hover:underline"
+        >
+          {collection.title}
+        </a>
+      </p>
+      <p className="truncate font-mono text-2xs text-muted-foreground">
+        @{collection.namespace} · {resolved.length}{" "}
+        {resolved.length === 1 ? "extension" : "extensions"}
+      </p>
+      {size === "full" ? (
+        <>
+          <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+            {collection.description || "A collection of extensions."}
+          </p>
+          <ul className="mt-2 flex flex-col gap-1">
+            {resolved.slice(0, 5).map((item) => {
+              const ext = item.extension
+              if (!ext) {
+                return null
+              }
+              return (
+                <li key={`${ext.namespace}/${ext.id}`}>
+                  <a
+                    href={`${origin}/@${ext.namespace}/${ext.id}`}
+                    target="_top"
+                    className="block truncate text-xs hover:underline"
+                  >
+                    {ext.name}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      ) : null}
+      <Credit
+        origin={origin}
+        href={`/@${collection.namespace}/collections/${collection.slug}`}
+      />
     </Card>
   )
 }

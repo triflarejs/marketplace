@@ -405,3 +405,84 @@ test('a status filter needs the admin scope, not just the role', async () => {
   );
   await request(app).get(r.body.data[0]._links.self).set(bearer(scoped.body.token)).expect(200);
 });
+
+test('a rejected release can be dismissed to free its version number', async () => {
+  const admin = await signupAndAccept(app, uniqNs());
+  const owner = await signupAndAccept(app, uniqNs());
+  const other = await signupAndAccept(app, uniqNs());
+  const ns = owner.user.namespace;
+
+  await publishProject(app, ns, 'ranger', owner.token, {
+    version: '1.0.0',
+    code: '// 1.0.0',
+  });
+  const beforeQuota = await request(app)
+    .get(apiPath(`/admin/users/${ns}/quota`))
+    .set(bearer(admin.token))
+    .expect(200);
+  assert.ok(beforeQuota.body.blobBytes > 0);
+
+  await request(app)
+    .patch(apiPath(`/@${ns}/ranger/versions/1.0.0`))
+    .set('If-Match', '*')
+    .set(bearer(admin.token))
+    .send({ status: 'rejected', reason: 'No loops.' })
+    .expect(200);
+
+  // The rejected version still holds its number until it is dismissed.
+  const retry = await publishProject(
+    app,
+    ns,
+    'ranger',
+    owner.token,
+    {
+      version: '1.0.0',
+      code: '// 1.0.0 again',
+    },
+    422,
+  );
+  assert.match(retry.body.detail, /highest version/);
+
+  await request(app)
+    .delete(apiPath(`/@${ns}/ranger/versions/1.0.0`))
+    .set(bearer(other.token))
+    .expect(403);
+
+  await request(app)
+    .delete(apiPath(`/@${ns}/ranger/versions/1.0.0`))
+    .set(bearer(owner.token))
+    .expect(204);
+
+  const rejected = await request(app)
+    .get(apiPath(`/@${ns}/ranger/versions`))
+    .query({ status: 'rejected' })
+    .set(bearer(owner.token))
+    .expect(200);
+  assert.deepEqual(rejected.body.data, []);
+
+  const afterQuota = await request(app)
+    .get(apiPath(`/admin/users/${ns}/quota`))
+    .set(bearer(admin.token))
+    .expect(200);
+  assert.equal(afterQuota.body.blobBytes, 0);
+
+  const audits = await db.AuditLog.findMany({
+    where: { Action: 'version.dismiss', TargetNamespace: ns, TargetExtensionId: 'ranger' },
+  });
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].TargetVersion, '1.0.0');
+
+  // The same version can now be published again.
+  const again = await publishProject(app, ns, 'ranger', owner.token, {
+    version: '1.0.0',
+    code: '// fixed',
+  });
+  assert.equal(again.body.version, '1.0.0');
+  assert.equal(again.body.status, 'pending');
+
+  // A release still waiting for review cannot be dismissed.
+  await request(app)
+    .delete(apiPath(`/@${ns}/ranger/versions/1.0.0`))
+    .set(bearer(owner.token))
+    .expect(404);
+});

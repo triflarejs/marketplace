@@ -77,6 +77,6 @@ test("the registry tab no longer hosts the legal editors", async ({ page }) => {
   await signIn(page)
   await visit(page, "/admin?tab=instance")
 
-  await expect(page.getByRole("tab", { name: "Legal" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Legal" })).toBeVisible()
   await expect(page.getByRole("region", { name: "terms body" })).toHaveCount(0)
 })

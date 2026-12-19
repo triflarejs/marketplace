@@ -20,13 +20,19 @@ import {
 import { trendingExtensions, totalDownloads } from '../metrics.ts';
 import { recordImpressions } from '../analytics.ts';
 import { product, productSlug } from '../product.ts';
+import { CATEGORIES, TARGETS } from '../project-manifest.ts';
+import { isHeld } from '../moderation.ts';
 import {
   extensionSummaryFromRow,
   legalDocumentToObject,
   pendingVersionToObject,
 } from '../serialize.ts';
 
-const SORTS = new Set(['recent', 'downloads', 'updated', 'name']);
+const SORTS = new Set(['recent', 'downloads', 'updated', 'name', 'rating']);
+// Ranked rating: a Bayesian average with a prior of 3 stars from 5 phantom
+// votes, so one 5-star review does not outrank a long record of 4-star ones.
+const RATING_SCORE = (alias = 'e') =>
+  `((COALESCE(${alias}."RatingSum", 0) + 15.0) / (COALESCE(${alias}."RatingCount", 0) + 5))`;
 
 export function makeDiscoveryRouter({ db, config, termsGate }) {
   const router = Router();
@@ -35,6 +41,17 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     return value.replace(/[\\%_]/g, (ch) => '\\' + ch);
   }
 
+  // Held extensions are invisible to the public listing, search, feed, and
+  // badges. Expiry is compared here as well as swept in maintenance so a hold
+  // stops applying at its exact end time.
+  const notHeld = (alias) => Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM "Extensions" eh
+    WHERE eh."Namespace" = ${Prisma.raw(`${alias}."Namespace"`)}
+      AND eh."ExtensionId" = ${Prisma.raw(`${alias}."ExtensionId"`)}
+      AND eh."HeldAt" IS NOT NULL
+      AND (eh."HoldUntil" IS NULL OR eh."HoldUntil" > now())
+  )`;
+
   // Keyset pagination over the latest-version-per-extension view. The cursor
   // carries the sort key plus (namespace, id) as the tiebreaker, so every sort
   // needs both a WHERE condition and an ORDER BY on the same columns. Sorting
@@ -42,6 +59,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
   const SORT_COLUMNS = {
     downloads: 'downloads',
     name: 'Name',
+    rating: 'rating_key',
   };
   // recent and updated are keyed on whole microseconds of the timestamp, not
   // the timestamp itself. A Date keeps only milliseconds, so a key built from
@@ -61,6 +79,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     // name, and only int8 is a real entry in pg_type.
     downloads: 'int8',
     name: 'text',
+    rating: 'numeric',
   };
 
   // The sort key moves descending for every sort but name, while the
@@ -76,7 +95,9 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     const col =
       sort === 'downloads'
         ? Prisma.sql`COALESCE(d.total, 0)::bigint`
-        : (TIMESTAMP_SORT_KEYS[sort] ?? Prisma.raw('s."' + SORT_COLUMNS[sort] + '"'));
+        : sort === 'rating'
+          ? Prisma.sql`${Prisma.raw(RATING_SCORE('e'))}::numeric`
+          : (TIMESTAMP_SORT_KEYS[sort] ?? Prisma.raw('s."' + SORT_COLUMNS[sort] + '"'));
     const key = Prisma.sql`${cursor.k}::${Prisma.raw(SORT_TYPES[sort])}`;
     // The name sort reads A→Z and everything else reads newest-first, so which
     // side of the cursor the next rows fall on depends on the sort. The
@@ -97,6 +118,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     updated: Prisma.sql`s."UpdatedAt" DESC, s."Namespace" ASC, s."ExtensionId" ASC`,
     downloads: Prisma.sql`downloads DESC, s."Namespace" ASC, s."ExtensionId" ASC`,
     name: Prisma.sql`s."Name" ASC, s."Namespace" ASC, s."ExtensionId" ASC`,
+    rating: Prisma.sql`rating_key DESC, s."Namespace" ASC, s."ExtensionId" ASC`,
   };
 
   const SORT_ORDER_BACK = {
@@ -104,6 +126,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     updated: Prisma.sql`s."UpdatedAt" ASC, s."Namespace" DESC, s."ExtensionId" DESC`,
     downloads: Prisma.sql`downloads ASC, s."Namespace" DESC, s."ExtensionId" DESC`,
     name: Prisma.sql`s."Name" DESC, s."Namespace" DESC, s."ExtensionId" DESC`,
+    rating: Prisma.sql`rating_key ASC, s."Namespace" DESC, s."ExtensionId" DESC`,
   };
 
   // A window ranking (latest version per extension), a joined rollup, and a
@@ -117,10 +140,16 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     license,
     namespace = null,
     searchFilter = Prisma.empty,
+    category = null,
+    tag = null,
+    target = null,
   }) {
     const back = parseDir(req.query.dir);
     const rows = await db.$queryRaw`
       SELECT s.*, COALESCE(d.total, 0)::bigint AS downloads,
+        COALESCE(e."RatingSum", 0)::int AS "RatingSum",
+        COALESCE(e."RatingCount", 0)::int AS "RatingCount",
+        ${Prisma.raw(RATING_SCORE('e'))}::text AS rating_key,
         ${TIMESTAMP_SORT_KEYS.recent}::text AS published_key,
         ${TIMESTAMP_SORT_KEYS.updated}::text AS updated_key
       FROM (
@@ -135,15 +164,24 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
           MAX(v."PublishedAt") OVER (PARTITION BY "Namespace", "ExtensionId") AS "UpdatedAt"
         FROM "Versions" v
         WHERE v."Status" IN ('published', 'deprecated')
+          AND ${notHeld('v')}
       ) s
       LEFT JOIN (
         SELECT "Namespace", "ExtensionId", SUM("TotalDownloads") AS total
         FROM "ExtensionDailyDownloads"
         GROUP BY "Namespace", "ExtensionId"
       ) d ON d."Namespace" = s."Namespace" AND d."ExtensionId" = s."ExtensionId"
+      LEFT JOIN "Extensions" e ON e."Namespace" = s."Namespace" AND e."ExtensionId" = s."ExtensionId"
       WHERE rn = 1
         ${namespace ? Prisma.sql`AND s."Namespace" = ${namespace}` : Prisma.empty}
         ${license ? Prisma.sql`AND s."License" = ${license}` : Prisma.empty}
+        ${category ? Prisma.sql`AND s."Category" = ${category}` : Prisma.empty}
+        ${tag ? Prisma.sql`AND s."Tags" @> ARRAY[${tag}]::text[]` : Prisma.empty}
+        ${
+          target
+            ? Prisma.sql`AND (cardinality(s."Targets") = 0 OR s."Targets" @> ARRAY[${target}]::text[])`
+            : Prisma.empty
+        }
         ${searchFilter}
         ${cursorCondition(cursor, sort, back)}
       ORDER BY ${back ? SORT_ORDER_BACK[sort] : SORT_ORDER[sort]}
@@ -158,9 +196,11 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
           ? String(Number(row.downloads ?? 0))
           : sort === 'name'
             ? row.Name
-            : sort === 'recent'
-              ? row.published_key
-              : row.updated_key,
+            : sort === 'rating'
+              ? row.rating_key
+              : sort === 'recent'
+                ? row.published_key
+                : row.updated_key,
       ns: row.Namespace,
       id: row.ExtensionId,
     });
@@ -183,7 +223,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     if (!SORTS.has(raw)) {
       throw new HttpError(400, {
         title: 'Bad Request',
-        detail: 'sort must be one of: recent, downloads, updated, name.',
+        detail: 'sort must be one of: recent, downloads, updated, name, rating.',
       });
     }
     return raw;
@@ -208,11 +248,44 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
       typeof req.query.license === 'string' && req.query.license.length > 0
         ? req.query.license
         : null;
+    const category =
+      typeof req.query.category === 'string' && req.query.category.length > 0
+        ? req.query.category
+        : null;
+    if (category !== null && !CATEGORIES.includes(category)) {
+      throw new HttpError(400, {
+        title: 'Bad Request',
+        detail: `category must be one of: ${CATEGORIES.join(', ')}.`,
+      });
+    }
+    const tag =
+      typeof req.query.tag === 'string' && req.query.tag.length > 0
+        ? req.query.tag.toLowerCase()
+        : null;
+    if (tag !== null && !/^[a-z0-9-]{1,24}$/.test(tag)) {
+      throw new HttpError(400, {
+        title: 'Bad Request',
+        detail: 'tag must be 1-24 letters, digits, or hyphens.',
+      });
+    }
+    const target =
+      typeof req.query.target === 'string' && req.query.target.length > 0 ? req.query.target : null;
+    if (target !== null && !TARGETS.includes(target)) {
+      throw new HttpError(400, {
+        title: 'Bad Request',
+        detail: `target must be one of: ${TARGETS.join(', ')}.`,
+      });
+    }
     const cursor = decodeCursor(pageToken(req), {
       // recent and updated cursors carry whole-microsecond keys, so they are
       // validated as digit strings rather than free text: a hand-made cursor
       // that cannot cast to int8 is a 400 here, not a Postgres error.
-      k: sort === 'recent' || sort === 'updated' ? 'micros' : 'string',
+      k:
+        sort === 'recent' || sort === 'updated'
+          ? 'micros'
+          : sort === 'rating'
+            ? 'decimal'
+            : 'string',
       ns: 'string',
       id: 'string',
     });
@@ -224,6 +297,9 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
       license,
       namespace,
       searchFilter,
+      category,
+      tag,
+      target,
     });
     // One route serves explore, search, and a profile's extensions, told apart
     // by the filters the caller sent.
@@ -273,6 +349,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
         JOIN unnest(${namespaces}::text[], ${ids}::text[]) AS trending(namespace, extension_id)
           ON trending.namespace = v."Namespace" AND trending.extension_id = v."ExtensionId"
         WHERE v."Status" IN ('published', 'deprecated')
+          AND ${notHeld('v')}
       ) s
       WHERE rn = 1
     `;
@@ -309,7 +386,12 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
       // recent and updated cursors carry whole-microsecond keys, so they are
       // validated as digit strings rather than free text: a hand-made cursor
       // that cannot cast to int8 is a 400 here, not a Postgres error.
-      k: sort === 'recent' || sort === 'updated' ? 'micros' : 'string',
+      k:
+        sort === 'recent' || sort === 'updated'
+          ? 'micros'
+          : sort === 'rating'
+            ? 'decimal'
+            : 'string',
       ns: 'string',
       id: 'string',
     });
@@ -328,12 +410,32 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
     );
   });
 
-  router.get('/meta', (req, res) => {
+  router.get('/meta', async (req, res) => {
+    const tagRows = await db.$queryRaw`
+      SELECT tag, COUNT(*)::int AS count FROM (
+        SELECT DISTINCT s."Namespace", s."ExtensionId", unnest(s."Tags") AS tag
+        FROM (
+          SELECT DISTINCT ON (v."Namespace", v."ExtensionId")
+            v."Namespace", v."ExtensionId", v."Tags"
+          FROM "Versions" v
+          WHERE v."Status" IN ('published', 'deprecated') AND ${notHeld('v')}
+          ORDER BY v."Namespace", v."ExtensionId",
+            CASE WHEN v."Status" = 'published' THEN 0 ELSE 1 END,
+            v."PublishedAt" DESC, v."Id" DESC
+        ) s
+      ) t
+      GROUP BY tag
+      ORDER BY count DESC, tag ASC
+      LIMIT 20
+    `;
     res.json({
       name: product.name,
       version: product.version,
       tagline: product.tagline,
       homepage: product.homepage,
+      categories: CATEGORIES,
+      targets: TARGETS,
+      tags: tagRows.map((row) => ({ tag: row.tag, count: Number(row.count) })),
       // A running announcement lives in the instance's configuration rather
       // than in a table, so it can be changed from the admin settings without a
       // migration and is on every response the pages already read.
@@ -346,9 +448,9 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
   router.get('/stats', async (req, res) => {
     // Distinct composite counts and a rollup sum: kept raw.
     const [published, pending, authors, downloads] = await Promise.all([
-      db.$queryRaw`SELECT COUNT(DISTINCT ("Namespace", "ExtensionId")) AS count FROM "Versions" WHERE "Status" IN ('published', 'deprecated')`,
+      db.$queryRaw`SELECT COUNT(DISTINCT (v."Namespace", v."ExtensionId")) AS count FROM "Versions" v WHERE v."Status" IN ('published', 'deprecated') AND ${notHeld('v')}`,
       db.$queryRaw`SELECT COUNT(*) AS count FROM "Versions" WHERE "Status" = 'pending'`,
-      db.$queryRaw`SELECT COUNT(DISTINCT "OwnerId") AS count FROM "Versions" WHERE "Status" IN ('published', 'deprecated')`,
+      db.$queryRaw`SELECT COUNT(DISTINCT v."OwnerId") AS count FROM "Versions" v WHERE v."Status" IN ('published', 'deprecated') AND ${notHeld('v')}`,
       db.$queryRaw`SELECT COALESCE(SUM("TotalDownloads"), 0)::bigint AS count FROM "ExtensionDailyDownloads"`,
     ]);
     res.json({
@@ -602,6 +704,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
   // The latest published or deprecated version, which is what every badge
   // variant reports on. A window ranking, kept raw.
   async function latestBadgeRow(namespace, id) {
+    if (await isHeld(db, namespace, id)) throw notFound();
     const rows = await db.$queryRaw`
       SELECT * FROM (
         SELECT v.*, row_number() OVER (
@@ -701,6 +804,7 @@ export function makeDiscoveryRouter({ db, config, termsGate }) {
         ) AS rn
         FROM "Versions" v
         WHERE v."Status" IN ('published', 'deprecated') AND v."PublishedAt" IS NOT NULL
+          AND ${notHeld('v')}
       ) s
       WHERE rn = 1
       ORDER BY "PublishedAt" DESC

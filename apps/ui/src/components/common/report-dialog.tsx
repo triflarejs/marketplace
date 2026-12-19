@@ -39,10 +39,12 @@ export function ReportDialog({
   targetType,
   targetNamespace,
   targetExtensionId,
+  targetReviewId,
 }: {
   targetType: ReportTargetType
-  targetNamespace: string
+  targetNamespace?: string
   targetExtensionId?: string
+  targetReviewId?: string
 }) {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
@@ -58,6 +60,7 @@ export function ReportDialog({
         targetType,
         targetNamespace,
         targetExtensionId,
+        targetReviewId,
         reason,
         description,
       })

@@ -1,4 +1,4 @@
-import { ExternalLinkIcon, Trash2Icon } from "lucide-react"
+import { ExternalLinkIcon, ShieldAlertIcon, Trash2Icon } from "lucide-react"
 import { useState } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router"
 import { toast } from "sonner"
@@ -8,51 +8,27 @@ import { EmptyState, ErrorState } from "@/components/common/async-state"
 import { ButtonLink } from "@/components/common/button-link"
 import { NotFoundPage } from "@/pages/not-found-page"
 import { PageHeader } from "@/components/common/page-header"
+import { ExtensionIcon } from "@/components/extensions/extension-icon"
 import { AnalyticsTab } from "@/components/manage/analytics-tab"
 import { OwnersTab } from "@/components/manage/owners-tab"
 import { TagsTab } from "@/components/manage/tags-tab"
 import { TransfersTab } from "@/components/manage/transfers-tab"
 import { VersionsTab } from "@/components/manage/versions-tab"
 import { WebhookManager } from "@/components/settings/webhook-manager"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/context/auth"
 import { useAsync } from "@/hooks/use-async"
 import { resolveManageAccess } from "@/lib/extension-access"
+import { extensionThemeVars } from "@/lib/extension-color"
+import { formatDate } from "@/lib/format"
+import {
+  MANAGE_TABS,
+  MANAGE_TAB_ALIASES,
+  resolvePageTab,
+} from "@/lib/page-navigation"
 import { manageKeys } from "@/lib/preload"
 import { errorMessage, th } from "@/lib/registry"
-
-const MANAGE_TABS = [
-  "releases",
-  "analytics",
-  "labels",
-  "access",
-  "automation",
-  "settings",
-] as const
-type ManageTab = (typeof MANAGE_TABS)[number]
-
-// Older links, notifications, and bookmarks used other names for the same
-// panels; keep them working now that the tab lives in the URL.
-const TAB_ALIASES: Record<string, ManageTab> = {
-  versions: "releases",
-  tags: "labels",
-  owners: "access",
-  people: "access",
-  webhooks: "automation",
-  delivery: "automation",
-  danger: "settings",
-}
-
-function resolveTab(value: string | null): ManageTab {
-  if (value && (MANAGE_TABS as readonly string[]).includes(value)) {
-    return value as ManageTab
-  }
-  if (value && TAB_ALIASES[value]) {
-    return TAB_ALIASES[value]
-  }
-  return "releases"
-}
 
 export function ExtensionManagePage() {
   const { namespace: handle = "", id = "" } = useParams()
@@ -70,8 +46,13 @@ export function ExtensionManagePage() {
 function ExtensionManage({ namespace, id }: { namespace: string; id: string }) {
   const { user, isAdmin } = useAuth()
   const navigate = useNavigate()
-  const [params, setParams] = useSearchParams()
-  const tab = resolveTab(params.get("tab"))
+  const [params] = useSearchParams()
+  const tab = resolvePageTab(
+    MANAGE_TABS,
+    params.get("tab"),
+    MANAGE_TAB_ALIASES,
+    "releases"
+  )
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -135,10 +116,20 @@ function ExtensionManage({ namespace, id }: { namespace: string; id: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className="flex flex-col gap-6"
+      style={extensionThemeVars(extension.color1)}
+    >
       <PageHeader
         eyebrow={`@${extension.namespace}/${extension.id}`}
         title={extension.name}
+        leading={
+          <ExtensionIcon
+            name={extension.name}
+            color1={extension.color1}
+            size="lg"
+          />
+        }
         description="Manage releases, access, delivery notifications, and this extension’s settings."
         actions={
           <ButtonLink
@@ -150,43 +141,34 @@ function ExtensionManage({ namespace, id }: { namespace: string; id: string }) {
         }
       />
 
-      <Tabs
-        value={tab}
-        onValueChange={(value) => {
-          const next = new URLSearchParams(params)
-          next.set("tab", value)
-          setParams(next, { replace: true })
-        }}
-        className="gap-6"
-      >
-        <TabsList
-          variant="line"
-          className="w-full justify-start overflow-x-auto"
-        >
-          <TabsTrigger value="releases">Releases</TabsTrigger>
-          <TabsTrigger value="analytics">Analytics</TabsTrigger>
-          <TabsTrigger value="labels">Version labels</TabsTrigger>
-          <TabsTrigger value="access">Access</TabsTrigger>
-          <TabsTrigger value="automation">Automation</TabsTrigger>
-          <TabsTrigger value="settings">Settings</TabsTrigger>
-        </TabsList>
+      {extension.hold ? (
+        <Alert variant="destructive">
+          <ShieldAlertIcon />
+          <AlertTitle>This extension is on hold</AlertTitle>
+          <AlertDescription>
+            {extension.hold.reason}{" "}
+            {extension.hold.until
+              ? `The hold ends ${formatDate(extension.hold.until)}. `
+              : ""}
+            Publishing, transfers, and owner changes are blocked until an
+            administrator lifts the hold.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
-        <TabsContent value="releases">
-          <VersionsTab extension={extension} onChanged={access.reload} />
-        </TabsContent>
-        <TabsContent value="analytics">
-          <AnalyticsTab extension={extension} />
-        </TabsContent>
-        <TabsContent value="labels">
-          <TagsTab extension={extension} />
-        </TabsContent>
-        <TabsContent value="access">
-          <div className="flex w-full flex-col gap-10">
-            <OwnersTab extension={extension} />
-            <TransfersTab extension={extension} />
-          </div>
-        </TabsContent>
-        <TabsContent value="automation" className="flex w-full flex-col">
+      {tab === "releases" ? (
+        <VersionsTab extension={extension} onChanged={access.reload} />
+      ) : null}
+      {tab === "analytics" ? <AnalyticsTab extension={extension} /> : null}
+      {tab === "labels" ? <TagsTab extension={extension} /> : null}
+      {tab === "access" ? (
+        <div className="flex w-full flex-col gap-10">
+          <OwnersTab extension={extension} />
+          <TransfersTab extension={extension} />
+        </div>
+      ) : null}
+      {tab === "automation" ? (
+        <div className="flex w-full flex-col">
           <WebhookManager
             title="Delivery notifications"
             preloadKey={manageKeys.webhooks(extension.namespace, extension.id)}
@@ -223,8 +205,10 @@ function ExtensionManage({ namespace, id }: { namespace: string; id: string }) {
                 ),
             }}
           />
-        </TabsContent>
-        <TabsContent value="settings" className="w-full">
+        </div>
+      ) : null}
+      {tab === "settings" ? (
+        <div className="w-full">
           <div className="flex flex-col gap-2 rounded-lg border border-destructive/30 p-4">
             <h2 className="text-base font-medium text-destructive">
               Delete this extension
@@ -253,8 +237,8 @@ function ExtensionManage({ namespace, id }: { namespace: string; id: string }) {
             pending={deleting}
             onConfirm={() => void deleteExtension()}
           />
-        </TabsContent>
-      </Tabs>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -1705,6 +1705,13 @@ paths:
         An organization is not an account and is a `403` here; its profile is
         edited at `PATCH /orgs/{namespace}`.
 
+        `namespace` changes the account's username and must be sent alone. Only
+        the account itself may change it. The old username becomes an
+        organization owned by the account, and its profile, extensions,
+        releases, tags, ownership records, analytics, and webhooks stay with
+        that organization. The account moves to the new username with an empty
+        profile and no storage use. A name that is already taken is a `409`.
+
         `termsAcceptedVersion` and `privacyAcceptedVersion` record acceptance
         of the Terms of Service and privacy policy. Both are exempt from the
         gate every other field is behind, so a caller who has not accepted yet
@@ -1728,6 +1735,11 @@ paths:
               type: object
               minProperties: 1
               properties:
+                namespace:
+                  type: string
+                  description: >
+                    A new username. Send it alone. The old username becomes an
+                    organization owned by the account with all of its data.
                 displayName: { type: string, maxLength: 80 }
                 password: { type: string, minLength: 8, writeOnly: true }
                 currentPassword:
@@ -1785,6 +1797,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
@@ -2638,6 +2651,125 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /@{namespace}/{id}/follow:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    post:
+      summary: Follow an extension
+      operationId: followExtension
+      tags: [Userspace]
+      description: Idempotent. Signed-in accounts only.
+      responses:
+        '200':
+          description: Follow state and total followers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Unfollow an extension
+      operationId: unfollowExtension
+      tags: [Userspace]
+      responses:
+        '200':
+          description: Follow state and total followers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /@{namespace}/{id}/followers:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    get:
+      summary: Count an extension's followers
+      operationId: getExtensionFollowers
+      tags: [Open]
+      security: []
+      responses:
+        '200':
+          description: Follower count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [followers]
+                properties:
+                  followers: { type: integer }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{namespace}/follow:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+    post:
+      summary: Follow an account or organization
+      operationId: followUser
+      tags: [Userspace]
+      description: Idempotent. Signed-in accounts only.
+      responses:
+        '200':
+          description: Follow state and total followers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Unfollow an account or organization
+      operationId: unfollowUser
+      tags: [Userspace]
+      responses:
+        '200':
+          description: Follow state and total followers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{namespace}/followers:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+    get:
+      summary: Count an account's followers
+      operationId: getUserFollowers
+      tags: [Open]
+      security: []
+      responses:
+        '200':
+          description: Follower count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [followers]
+                properties:
+                  followers: { type: integer }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /me/follows:
+    get:
+      summary: List what the caller follows
+      operationId: listMyFollows
+      tags: [Userspace]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Fields'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Followed extensions and profiles, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
   # ---------------------------------------------------------- Notifications
   /notifications:
     get:
@@ -2776,7 +2908,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [targetType, targetNamespace, reason, description]
+              required: [targetType, reason, description]
               properties:
                 targetType:
                   $ref: '#/components/schemas/ReportTargetType'
@@ -2784,6 +2916,9 @@ paths:
                   $ref: '#/components/schemas/Namespace'
                 targetExtensionId:
                   $ref: '#/components/schemas/ExtensionId'
+                targetReviewId:
+                  type: string
+                  description: Required when targetType is `review`; the review id from the review list.
                 reason: { $ref: '#/components/schemas/ReportReason' }
                 description:
                   type: string
@@ -2853,6 +2988,432 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
 
   # ---------------------------------------------------------- Discovery
+  /collections:
+    get:
+      summary: List collections
+      operationId: listCollections
+      tags: [Open]
+      security: []
+      description: >
+        Public collections. `featured=true` returns the editor-curated home list
+        (newest featured first, at most 12). `owner` narrows the listing to one
+        namespace. `mine=true` needs a bearer token and returns all of the
+        caller's own collections including private and unlisted ones; it ignores
+        `featured` and `owner`.
+      parameters:
+        - name: owner
+          in: query
+          schema: { $ref: '#/components/schemas/Namespace' }
+        - name: featured
+          in: query
+          schema: { type: boolean }
+        - name: mine
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Collections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, _links]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CollectionSummary' }
+                  _links: { $ref: '#/components/schemas/PageLinks' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create a collection
+      operationId: createCollection
+      tags: [Userspace]
+      description: >
+        Creates a collection owned by the caller's account, or by another
+        account or organization when `namespace` names one the caller manages.
+        When `slug` is omitted it is derived from `title`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 80 }
+                slug: { type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$' }
+                description: { type: string, maxLength: 400 }
+                visibility: { $ref: '#/components/schemas/CollectionVisibility' }
+                namespace: { $ref: '#/components/schemas/Namespace' }
+      responses:
+        '201':
+          description: Collection created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /collections/{namespace}/{slug}:
+    parameters:
+      - name: namespace
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Namespace' }
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Read a collection
+      operationId: getCollection
+      tags: [Open]
+      security: []
+      description: >
+        Resolves each item to the extension's current address and latest
+        published or deprecated version, in collection order. Private and
+        unlisted collections are readable by the owner and admins; private
+        collections answer 404 to everyone else. Items whose extension has no
+        public version are omitted unless the caller can edit the collection, in
+        which case they appear with `removed: true`.
+      responses:
+        '200':
+          description: The collection with resolved items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      summary: Update a collection
+      operationId: updateCollection
+      tags: [Userspace]
+      description: Changes title, description, or visibility. Owner or admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, minLength: 1, maxLength: 80 }
+                description: { type: string, maxLength: 400 }
+                visibility: { $ref: '#/components/schemas/CollectionVisibility' }
+      responses:
+        '200':
+          description: Collection updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      summary: Delete a collection
+      operationId: deleteCollection
+      tags: [Userspace]
+      description: Deletes the collection and its items. Extensions are not affected.
+      responses:
+        '204': { description: Collection deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /collections/{namespace}/{slug}/items:
+    parameters:
+      - name: namespace
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Namespace' }
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Add an extension to a collection
+      operationId: addCollectionItem
+      tags: [Userspace]
+      description: >
+        Adds the extension at the end of the collection. Adding an extension
+        that is already present is idempotent (200) and updates `note` when
+        given. Unknown or held extensions answer 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [extension]
+              properties:
+                extension: { type: string, example: '@namespace/id' }
+                note: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Already in the collection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '201':
+          description: Item added
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    put:
+      summary: Reorder collection items
+      operationId: reorderCollectionItems
+      tags: [Userspace]
+      description: >
+        Replaces item order with the whole ordered list of extension addresses.
+        The list must name every extension currently in the collection exactly
+        once, otherwise the request answers 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items: { type: string, example: '@namespace/id' }
+      responses:
+        '200':
+          description: Reordered collection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /collections/{namespace}/{slug}/items/{extensionNamespace}/{extensionId}:
+    parameters:
+      - name: namespace
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Namespace' }
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+      - name: extensionNamespace
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Namespace' }
+      - name: extensionId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ExtensionId' }
+    delete:
+      summary: Remove an extension from a collection
+      operationId: removeCollectionItem
+      tags: [Userspace]
+      description: Removes the extension at its current address from the collection.
+      responses:
+        '204': { description: Item removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /me/collections/saved/items:
+    post:
+      summary: Add extensions to the account's saved collection
+      operationId: addSavedExtensions
+      tags: [Userspace]
+      description: >
+        Creates the private `saved` collection for the caller when it does not
+        exist and appends the given extension addresses at the end, skipping
+        entries that are malformed, unknown, or held. Idempotent; used to upload
+        the browser-local saved list on first sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [extensions]
+              properties:
+                extensions:
+                  type: array
+                  items: { type: string, example: '@namespace/id' }
+      responses:
+        '200':
+          description: The saved collection after the upload
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /users/{namespace}/collections:
+    get:
+      summary: List an account's public collections
+      operationId: listUserCollections
+      tags: [Open]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/NamespacePath'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Public collections owned by the account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, _links]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CollectionSummary' }
+                  _links: { $ref: '#/components/schemas/PageLinks' }
+
+  /orgs/{namespace}/collections:
+    get:
+      summary: List an organization's public collections
+      operationId: listOrgCollections
+      tags: [Open]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/NamespacePath'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Public collections owned by the organization
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, _links]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CollectionSummary' }
+                  _links: { $ref: '#/components/schemas/PageLinks' }
+
+  /admin/collections:
+    get:
+      summary: List collections for the featured picker
+      operationId: listAdminCollections
+      tags: [Adminspace]
+      description: All collections, newest updated first, max 50. `query` filters title, slug, and namespace.
+      parameters:
+        - name: query
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Collections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CollectionSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/collections/{namespace}/{slug}/feature:
+    parameters:
+      - name: namespace
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Namespace' }
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Feature or unfeature a collection
+      operationId: featureCollection
+      tags: [Adminspace]
+      description: Sets or clears `FeaturedAt`. Only public collections can be featured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [featured]
+              properties:
+                featured: { type: boolean }
+      responses:
+        '200':
+          description: Updated collection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/users/{namespace}/verify:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+    post:
+      summary: Mark an account or organization as verified
+      operationId: verifyPublisher
+      tags: [Adminspace]
+      description: Sets the verified publisher mark. Works for accounts and organizations.
+      responses:
+        '200':
+          description: The publisher is verified
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, verified]
+                properties:
+                  namespace: { type: string }
+                  verified: { type: boolean }
+                  verifiedAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Remove the verified publisher mark
+      operationId: unverifyPublisher
+      tags: [Adminspace]
+      responses:
+        '200':
+          description: The publisher is no longer verified
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, verified]
+                properties:
+                  namespace: { type: string }
+                  verified: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /extensions:
     get:
       summary: List published extensions
@@ -2864,12 +3425,18 @@ paths:
         newest-first; `sort` changes the ranking. `namespace` narrows the
         listing to one account or organization, which is also what
         `GET /orgs/{namespace}/extensions` does. `q` filters on id, name,
-        namespace, and description, case- and diacritic-insensitively; it is
+        namespace, description, and tags, case- and diacritic-insensitively; it is
         the same filter `/search` applies, and the supported way to search.
+        `category`, `tag`, and `target` narrow the same listing to metadata
+        declared in extend.yml; `target` also keeps extensions that declare no
+        targets (all editors).
       parameters:
         - $ref: '#/components/parameters/TextQuery'
         - $ref: '#/components/parameters/Sort'
         - $ref: '#/components/parameters/LicenseFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/TagFilter'
+        - $ref: '#/components/parameters/TargetFilter'
         - $ref: '#/components/parameters/NamespaceFilter'
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Fields'
@@ -3518,6 +4085,14 @@ paths:
         `409`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - name: tag
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[a-zA-Z0-9-]{1,30}$' }
+          description: >
+            A dist-tag to point at this version, such as `beta`. `latest` is
+            reserved. A release held for review stores the tag and applies it
+            when an admin approves the version.
       requestBody:
         required: true
         content:
@@ -4148,19 +4723,23 @@ paths:
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
     delete:
-      summary: Yank a version
+      summary: Yank or dismiss a version
       operationId: deleteVersion
       tags: [Userspace]
       description: >
-        Owner or admin. Yanking hides the version from default listings and
-        search but does not 404 it for callers who already depend on it —
-        use `/download` to keep serving the code. Requires the `yank` scope
-        (sessions satisfy this implicitly).
+        Owner or admin. A published or deprecated version is yanked: it is
+        hidden from default listings and search but does not 404 for callers
+        who already depend on it — use `/download` to keep serving the code.
+        A rejected version is dismissed instead: its row, files, and storage
+        charge are removed, which frees the version number for a new publish.
+        A release still pending review cannot be removed. Requires the `yank`
+        scope (sessions satisfy this implicitly).
       responses:
-        '204': { description: Yanked }
+        '204': { description: Yanked or dismissed }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /@{namespace}/{id}/versions/{version}/source:
     parameters:
@@ -4670,6 +5249,253 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
 
+  /admin/moderation:
+    get:
+      summary: Moderation overview
+      operationId: getModerationOverview
+      tags: [Adminspace]
+      description: >
+        Extensions currently on hold and accounts currently suspended, newest
+        first. A hold whose expiry has passed is already inactive and is not
+        listed here; the maintenance sweep clears its row.
+      responses:
+        '200':
+          description: Held extensions and suspended accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [held, suspended]
+                properties:
+                  held:
+                    type: array
+                    items:
+                      type: object
+                      required: [namespace, id, name, reason, heldAt, heldBy, until]
+                      properties:
+                        namespace: { type: string }
+                        id: { type: string }
+                        name: { type: string }
+                        reason: { type: string }
+                        heldAt: { type: string, format: date-time }
+                        heldBy: { type: [string, 'null'] }
+                        until: { type: [string, 'null'], format: date-time }
+                  suspended:
+                    type: array
+                    items:
+                      type: object
+                      required: [namespace, displayName, reason, suspendedAt, suspendedBy]
+                      properties:
+                        namespace: { type: string }
+                        displayName: { type: string }
+                        reason: { type: string }
+                        suspendedAt: { type: string, format: date-time }
+                        suspendedBy: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/extensions/{namespace}/{id}/hold:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    post:
+      summary: Hold an extension
+      operationId: holdExtension
+      tags: [Adminspace]
+      description: >
+        Hides the extension from public listings, search, badges, the feed, and
+        downloads, and refuses owner publishes, tags, owners, transfers, and
+        deletion until the hold is lifted or its expiry passes. Owners and
+        admins still see the extension page with the hold reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                until:
+                  type: [string, 'null']
+                  format: date-time
+                  description: When the hold ends. Omit or null for no expiry.
+      responses:
+        '200':
+          description: The extension is held
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, id, held]
+                properties:
+                  namespace: { type: string }
+                  id: { type: string }
+                  held: { type: boolean }
+                  reason: { type: string }
+                  heldAt: { type: string, format: date-time }
+                  heldBy: { type: [string, 'null'] }
+                  until: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      summary: Release a hold
+      operationId: releaseExtension
+      tags: [Adminspace]
+      description: Makes a held extension public again.
+      responses:
+        '200':
+          description: The hold is lifted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, id, held]
+                properties:
+                  namespace: { type: string }
+                  id: { type: string }
+                  held: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/extensions/{namespace}/{id}/versions/{version}/yank:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+      - $ref: '#/components/parameters/VersionPath'
+    post:
+      summary: Withdraw a release
+      operationId: adminYankVersion
+      tags: [Adminspace]
+      description: >
+        Marks a published or deprecated release as yanked, records the reason
+        in the audit trail, notifies the owners, and emits `version.yanked`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: The release is yanked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, id, version, status]
+                properties:
+                  namespace: { type: string }
+                  id: { type: string }
+                  version: { type: string }
+                  status: { type: string, enum: [yanked] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/extensions/{namespace}/{id}/advisory:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    post:
+      summary: Send a security advisory to followers
+      operationId: sendAdvisory
+      tags: [Adminspace]
+      description: Notifies everyone following the extension or its author and writes an audit entry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 2000 }
+                version: { type: string, description: Optional release the advisory names. }
+      responses:
+        '200':
+          description: Advisory sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, id, version, notified]
+                properties:
+                  namespace: { type: string }
+                  id: { type: string }
+                  version: { type: ['string', 'null'] }
+                  notified: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/users/{namespace}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+    post:
+      summary: Suspend an account
+      operationId: suspendUser
+      tags: [Adminspace]
+      description: >
+        Blocks sign-in and revokes the account's sessions and automation tokens.
+        Published extensions stay up until they are held separately. An admin
+        cannot suspend their own account or another admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: The account is suspended
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, suspended]
+                properties:
+                  namespace: { type: string }
+                  suspended: { type: boolean }
+                  reason: { type: string }
+                  suspendedAt: { type: string, format: date-time }
+                  suspendedBy: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      summary: Restore a suspended account
+      operationId: restoreUser
+      tags: [Adminspace]
+      description: Clears the suspension so the account can sign in again.
+      responses:
+        '200':
+          description: The account is restored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, suspended]
+                properties:
+                  namespace: { type: string }
+                  suspended: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /versions:
     get:
       summary: Cross-owner moderation queue
@@ -4701,6 +5527,270 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '400': { $ref: '#/components/responses/BadRequest' }
+
+  /@{namespace}/{id}/reviews:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    get:
+      summary: List reviews for an extension
+      operationId: listExtensionReviews
+      tags: [Open]
+      security: []
+      description: >
+        Public reviews, newest first. Hidden reviews are left out of the list,
+        and the response carries the cached rating summary and, for a signed-in
+        caller, that caller's own review (even when hidden) as `viewerReview`.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Paginated reviews
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewPage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      summary: Create or replace the caller's review of an extension
+      operationId: createExtensionReview
+      tags: [Userspace]
+      description: >
+        Any signed-in account except the extension's owners and organization
+        members. One review per account per extension; posting again replaces
+        the rating and text. Only published or deprecated extensions that are
+        not on hold can be reviewed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewInput' }
+      responses:
+        '200':
+          description: Existing review updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '201':
+          description: Review created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /@{namespace}/{id}/reviews/mine:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+    patch:
+      summary: Edit the caller's review
+      operationId: updateMyExtensionReview
+      tags: [Userspace]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewInput' }
+      responses:
+        '200':
+          description: Review updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      summary: Delete the caller's review
+      operationId: deleteMyExtensionReview
+      tags: [Userspace]
+      responses:
+        '204': { description: Review deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /@{namespace}/{id}/versions/{version}/source/files:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+      - $ref: '#/components/parameters/VersionPath'
+    get:
+      summary: List files in a version's source archive
+      operationId: listVersionSourceFiles
+      tags: [Open]
+      security: []
+      description: >
+        Public only when the release was published with `publicSource: true`
+        and is published or deprecated without a hold. Owners and admins can
+        read any version's source. Returns paths, sizes, and SHA-256 digests
+        plus the moderator source-review mark for the digest.
+      responses:
+        '200':
+          description: Source file list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceFileList' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /@{namespace}/{id}/versions/{version}/source/file:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+      - $ref: '#/components/parameters/VersionPath'
+    get:
+      summary: Read one file from a version's source archive
+      operationId: getVersionSourceFile
+      tags: [Open]
+      security: []
+      description: 'Same access rule as the source file list. Binary files come back with an empty text and `binary: true`.'
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: Path as returned by the file list.
+      responses:
+        '200':
+          description: Source file
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceFileDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /@{namespace}/{id}/versions/{from}/diff/{to}:
+    parameters:
+      - $ref: '#/components/parameters/NamespacePath'
+      - $ref: '#/components/parameters/ExtensionIdPath'
+      - name: from
+        in: path
+        required: true
+        schema: { type: string }
+      - name: to
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Compare the source archives of two versions
+      operationId: diffExtensionVersions
+      tags: [Open]
+      security: []
+      description: 'Same access rule as the source file list for both versions. The diff is computed on the server and capped; oversized files carry `tooLarge: true` instead of hunks.'
+      responses:
+        '200':
+          description: Source diff
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceDiff' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/reviews:
+    get:
+      summary: List reviews for moderation
+      operationId: listAdminReviews
+      tags: [Adminspace]
+      parameters:
+        - name: hidden
+          in: query
+          schema: { type: boolean }
+          description: Filter to hidden (`true`) or visible (`false`) reviews.
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Dir'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Paginated reviews
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewAdminPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/reviews/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      summary: Hide or unhide a review
+      operationId: moderateReview
+      tags: [Adminspace]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hidden]
+              properties:
+                hidden: { type: boolean }
+      responses:
+        '200':
+          description: Review updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/source-reviews:
+    get:
+      summary: List source archives awaiting or carrying a review mark
+      operationId: listSourceReviews
+      tags: [Adminspace]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, reviewed, flagged], default: pending }
+      responses:
+        '200':
+          description: Source review entries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceReviewList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/source-reviews/{digest}:
+    parameters:
+      - name: digest
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+    post:
+      summary: Mark a source digest as reviewed or flagged
+      operationId: reviewSourceDigest
+      tags: [Adminspace]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [reviewed, flagged] }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Review mark saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceReviewMark' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
 
 components:
   headers:
@@ -4873,13 +5963,34 @@ components:
     Sort:
       name: sort
       in: query
-      schema: { type: string, enum: [recent, downloads, updated, name], default: recent }
+      schema: { type: string, enum: [recent, downloads, updated, name, rating], default: recent }
       description: Ranking for list responses. Cursors are sort-specific.
     LicenseFilter:
       name: license
       in: query
       schema: { type: string }
       description: Exact SPDX match (case-sensitive), e.g. `MIT` or `Apache-2.0`.
+    CategoryFilter:
+      name: category
+      in: query
+      schema:
+        type: string
+        enum: [blocks, ui, input, audio, graphics, data, network, utility, game, other]
+      description: Only extensions published in this category.
+    TagFilter:
+      name: tag
+      in: query
+      schema: { type: string, pattern: '^[a-z0-9-]{1,24}$' }
+      description: Only extensions that carry this tag. Case is folded to lower-case.
+    TargetFilter:
+      name: target
+      in: query
+      schema:
+        type: string
+        enum: [turbowarp, penguinmod, mistwarp]
+      description: >
+        Only extensions that declare this editor in `extension.targets`, plus
+        extensions that list no targets (which means all editors).
     NamespaceFilter:
       name: namespace
       in: query
@@ -4956,6 +6067,10 @@ components:
           extension.transfer.completed,
           organization.owner.added,
           organization.owner.removed,
+          extension.release,
+          extension.deprecated,
+          extension.yanked,
+          extension.advisory,
         ]
       description: |
         What produced the notification. Emit points: `review.*` on an admin's
@@ -5105,11 +6220,11 @@ components:
 
     ReportTargetType:
       type: string
-      enum: [user, organization, extension]
+      enum: [user, organization, extension, review]
       description: >
         What a report is about. `user` and `organization` name an account in
         the `Users` table; `extension` names a published extension at
-        `@namespace/id`.
+        `@namespace/id`; `review` names a review by its id.
     ReportReason:
       type: string
       enum: [spam, harassment, malicious_code, copyright, impersonation, other]
@@ -5131,7 +6246,10 @@ components:
         namespace: { $ref: '#/components/schemas/Namespace' }
         id:
           type: ['string', 'null']
-          description: The extension id, for an extension report; null for the account-shaped targets.
+          description: The extension id, for an extension or review report; null for the account-shaped targets.
+        reviewId:
+          type: ['string', 'null']
+          description: The review id, for a review report; null otherwise.
     Report:
       type: object
       description: >
@@ -5419,6 +6537,53 @@ components:
         a profile, but has no password, no sessions and no role, so most account
         endpoints refuse it with a `403` and point at `/orgs/{namespace}`.
 
+    CollectionVisibility:
+      type: string
+      enum: [public, unlisted, private]
+      description: >
+        `public` is listed; `unlisted` is reachable by link but not listed;
+        `private` is visible only to the owner and admins (404 to everyone else).
+
+    CollectionSummary:
+      type: object
+      required:
+        [namespace, slug, title, description, visibility, featured, itemCount, createdAt, updatedAt]
+      properties:
+        namespace: { $ref: '#/components/schemas/Namespace' }
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        visibility: { $ref: '#/components/schemas/CollectionVisibility' }
+        featured: { type: boolean }
+        featuredAt: { type: ['string', 'null'], format: date-time }
+        itemCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CollectionItem:
+      type: object
+      required: [position, note]
+      properties:
+        position: { type: integer }
+        note: { type: string }
+        extension: { $ref: '#/components/schemas/ExtensionSummary' }
+        removed:
+          type: boolean
+          description: Present and true when the item has no public version. Only returned to callers who can edit the collection.
+        namespace: { $ref: '#/components/schemas/Namespace' }
+        id: { $ref: '#/components/schemas/ExtensionId' }
+
+    CollectionDetail:
+      allOf:
+        - $ref: '#/components/schemas/CollectionSummary'
+        - type: object
+          required: [canEdit, items]
+          properties:
+            canEdit: { type: boolean }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CollectionItem' }
+
     User:
       type: object
       required: [namespace, displayName, role, hasPublished, createdAt]
@@ -5427,6 +6592,15 @@ components:
         kind: { $ref: '#/components/schemas/Kind' }
         displayName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
+        verified: { type: boolean }
+        followers:
+          type: integer
+          description: Present on `GET /users/{namespace}`; number of accounts following this profile.
+        viewer:
+          type: object
+          description: Present on `GET /users/{namespace}` when authenticated.
+          properties:
+            following: { type: boolean }
         hasPublished: { type: boolean }
         bio: { type: string }
         website: { type: ['string', 'null'], format: uri }
@@ -5472,6 +6646,15 @@ components:
       properties:
         namespace: { $ref: '#/components/schemas/Namespace' }
         displayName: { type: string }
+        verified: { type: boolean }
+        followers:
+          type: integer
+          description: Present on `GET /orgs/{namespace}`.
+        viewer:
+          type: object
+          description: Present on `GET /orgs/{namespace}` when authenticated.
+          properties:
+            following: { type: boolean }
         bio: { type: string }
         website: { type: ['string', 'null'], format: uri }
         github: { type: ['string', 'null'] }
@@ -5639,7 +6822,7 @@ components:
 
     ExtensionSummary:
       type: object
-      required: [namespace, id, name, version, description, publishedAt]
+      required: [namespace, id, name, version, description, publishedAt, rating]
       properties:
         namespace: { $ref: '#/components/schemas/Namespace' }
         id: { $ref: '#/components/schemas/ExtensionId' }
@@ -5647,6 +6830,27 @@ components:
         version: { type: string }
         description: { type: string }
         publishedAt: { type: string, format: date-time }
+        color1:
+          type: ['string', 'null']
+          pattern: '^#[0-9a-fA-F]{6}$'
+          description: >
+            Primary block color from the extension's getInfo(), used to theme the
+            extension's page and icon. `null` when no release recorded one.
+        category:
+          type: ['string', 'null']
+          enum: [blocks, ui, input, audio, graphics, data, network, utility, game, other, null]
+          description: Marketplace category from extend.yml, or `null` when omitted.
+        tags:
+          type: array
+          items: { type: string }
+          description: Marketplace tags from extend.yml.
+        targets:
+          type: array
+          items: { type: string, enum: [turbowarp, penguinmod, mistwarp] }
+          description: >
+            Editors from extend.yml `targets`. Empty means all three editors.
+        rating:
+          $ref: '#/components/schemas/RatingSummary'
 
     ExtensionDetail:
       allOf:
@@ -5656,7 +6860,6 @@ components:
           properties:
             author: { type: ['string', 'null'] }
             license: { type: string }
-            color1: { type: string }
             color2: { type: string }
             color3: { type: string }
             isUnsandboxed:
@@ -5667,6 +6870,14 @@ components:
             versions:
               type: array
               items: { $ref: '#/components/schemas/VersionInfo' }
+            followers:
+              type: integer
+              description: Number of accounts following this extension.
+            viewer:
+              type: object
+              description: Present when authenticated.
+              properties:
+                following: { type: boolean }
 
     VersionInfo:
       type: object
@@ -5688,6 +6899,18 @@ components:
             has never been downloaded, including one still awaiting review.
         publishedAt:
           { type: string, format: date-time, description: Absent while pending or rejected. }
+        changelog:
+          type: string
+          description: Release notes from extend.yml `changelog`; absent when empty.
+        sourcePublic:
+          type: boolean
+          description: 'Present and true when the author published this release with `publicSource: true`.'
+        sourceReview:
+          type: object
+          description: Present when a moderator has marked this release's source digest.
+          properties:
+            status: { type: string, enum: [reviewed, flagged] }
+            reviewedAt: { type: string, format: date-time }
         deprecation:
           type: ['string', 'null']
           description: Deprecation message; present only while status is `deprecated`.
@@ -5764,7 +6987,7 @@ components:
 
     Meta:
       type: object
-      required: [name, version, tagline, homepage, banner]
+      required: [name, version, tagline, homepage, categories, targets, tags, banner]
       properties:
         name: { type: string }
         version:
@@ -5774,6 +6997,25 @@ components:
           }
         tagline: { type: string }
         homepage: { type: string }
+        categories:
+          type: array
+          items:
+            type: string
+            enum: [blocks, ui, input, audio, graphics, data, network, utility, game, other]
+          description: The categories the listing filter accepts.
+        targets:
+          type: array
+          items: { type: string, enum: [turbowarp, penguinmod, mistwarp] }
+          description: The editor targets the listing filter accepts.
+        tags:
+          type: array
+          description: The 20 most used tags on the latest published release of each extension.
+          items:
+            type: object
+            required: [tag, count]
+            properties:
+              tag: { type: string }
+              count: { type: integer }
         banner:
           type: ['object', 'null']
           description: >
@@ -6039,6 +7281,233 @@ components:
             A machine-readable failure name. Device sign-in uses the RFC 8628
             values `authorization_pending`, `slow_down`, `access_denied`, and
             `expired_token`.
+
+    RatingSummary:
+      type: object
+      required: [average, count]
+      properties:
+        average:
+          {
+            type: ['number', 'null'],
+            description: Mean of visible ratings,
+            rounded to two decimals; null when there are none.,
+          }
+        count: { type: integer, description: Visible review count. }
+    ReviewAuthor:
+      type: object
+      required: [namespace, displayName, verified]
+      properties:
+        namespace: { $ref: '#/components/schemas/Namespace' }
+        displayName: { type: string }
+        verified: { type: boolean }
+        avatarUrl: { type: ['string', 'null'], format: uri }
+    Review:
+      type: object
+      required: [id, extension, author, rating, body, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        extension:
+          type: object
+          required: [namespace, id]
+          properties:
+            namespace: { $ref: '#/components/schemas/Namespace' }
+            id: { $ref: '#/components/schemas/ExtensionId' }
+        author: { $ref: '#/components/schemas/ReviewAuthor' }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        body: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        mine: { type: boolean }
+        hidden:
+          { type: boolean, description: Present on the caller's own review and admin responses. }
+        hiddenAt: { type: ['string', 'null'], format: date-time }
+        hiddenBy: { type: ['string', 'null'] }
+    ReviewInput:
+      type: object
+      required: [rating]
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        body: { type: string, maxLength: 2000 }
+    ReviewPage:
+      type: object
+      required: [extension, summary, viewerReview, data, _links]
+      properties:
+        extension:
+          type: object
+          properties:
+            namespace: { type: string }
+            id: { type: string }
+        summary: { $ref: '#/components/schemas/RatingSummary' }
+        viewerReview:
+          allOf:
+            - $ref: '#/components/schemas/Review'
+          nullable: true
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Review' }
+        _links: { $ref: '#/components/schemas/PageLinks' }
+    ReviewAdminPage:
+      type: object
+      required: [data, _links]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Review' }
+        _links: { $ref: '#/components/schemas/PageLinks' }
+    SourceReviewMark:
+      type: object
+      required: [digest, status, note, reviewedBy, reviewedAt]
+      properties:
+        digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        status: { type: string, enum: [reviewed, flagged] }
+        note: { type: string }
+        reviewedBy: { type: ['string', 'null'] }
+        reviewedAt: { type: string, format: date-time }
+        namespace: { type: ['string', 'null'] }
+        extensionId: { type: ['string', 'null'] }
+        version: { type: ['string', 'null'] }
+        size: { type: integer }
+    SourceReview:
+      type: object
+      required: [digest, status, note, reviewedBy, reviewedAt]
+      properties:
+        digest: { type: string }
+        status: { type: string, enum: [pending, reviewed, flagged] }
+        note: { type: string }
+        reviewedBy: { type: ['string', 'null'] }
+        reviewedAt: { type: ['string', 'null'], format: date-time }
+        namespace: { type: ['string', 'null'] }
+        extensionId: { type: ['string', 'null'] }
+        version: { type: ['string', 'null'] }
+        size: { type: integer }
+    SourceReviewList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/SourceReview' }
+    SourceFileEntry:
+      type: object
+      required: [path, size, sha256, binary]
+      properties:
+        path: { type: string }
+        size: { type: integer }
+        sha256: { type: string }
+        binary: { type: boolean }
+    SourceFileList:
+      type: object
+      required: [digest, publicSource, review, files]
+      properties:
+        digest: { type: string }
+        publicSource: { type: boolean }
+        review:
+          allOf:
+            - $ref: '#/components/schemas/SourceReviewMark'
+          nullable: true
+        files:
+          type: array
+          items: { $ref: '#/components/schemas/SourceFileEntry' }
+    SourceFileDetail:
+      allOf:
+        - $ref: '#/components/schemas/SourceFileEntry'
+        - type: object
+          required: [digest, text, truncated]
+          properties:
+            digest: { type: string }
+            review:
+              allOf:
+                - $ref: '#/components/schemas/SourceReviewMark'
+              nullable: true
+            text: { type: string }
+            truncated: { type: boolean }
+    DiffLine:
+      type: object
+      required: [type, text]
+      properties:
+        type: { type: string, enum: [context, add, del] }
+        text: { type: string }
+        oldLine: { type: integer }
+        newLine: { type: integer }
+    DiffHunk:
+      type: object
+      required: [header, lines]
+      properties:
+        header: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/DiffLine' }
+    FileDiff:
+      type: object
+      required: [path, status, additions, deletions]
+      properties:
+        path: { type: string }
+        status: { type: string, enum: [added, removed, modified] }
+        additions: { type: integer }
+        deletions: { type: integer }
+        binary: { type: boolean }
+        tooLarge: { type: boolean }
+        hunks:
+          type: array
+          items: { $ref: '#/components/schemas/DiffHunk' }
+    SourceDiff:
+      type: object
+      required: [from, to, tooLarge, files]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        tooLarge: { type: boolean }
+        files:
+          type: array
+          items: { $ref: '#/components/schemas/FileDiff' }
+
+    FollowState:
+      type: object
+      required: [following, followers]
+      properties:
+        following: { type: boolean }
+        followers: { type: integer }
+
+    FollowedExtension:
+      type: object
+      required: [namespace, id, name, version, description]
+      properties:
+        namespace: { type: string }
+        id: { type: string }
+        name: { type: string }
+        version: { type: ['string', 'null'] }
+        description: { type: string }
+
+    FollowedUser:
+      type: object
+      required: [namespace, displayName, kind, verified]
+      properties:
+        namespace: { type: string }
+        displayName: { type: string }
+        kind: { type: string, enum: [user, organization] }
+        verified: { type: boolean }
+        avatarUrl: { type: ['string', 'null'] }
+
+    FollowedItem:
+      type: object
+      required: [id, kind, createdAt, target]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [extension, user] }
+        createdAt: { type: string, format: date-time }
+        target:
+          oneOf:
+            - $ref: '#/components/schemas/FollowedExtension'
+            - $ref: '#/components/schemas/FollowedUser'
+
+    FollowList:
+      type: object
+      required: [data, _links]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/FollowedItem' }
+        _links: { $ref: '#/components/schemas/PageLinks' }
 
   responses:
     BadRequest:

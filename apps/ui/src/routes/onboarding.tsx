@@ -3,6 +3,7 @@ import { Form, redirect, useActionData, useLoaderData } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   ONBOARDING_FIELDS,
   applyOnboarding,
@@ -99,19 +100,18 @@ function Field({ field, error }: { field: OnboardingField; error?: string }) {
     return (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={id}>{field.label}</Label>
-        <select
+        <NativeSelect
           id={id}
           name={field.key}
           defaultValue={String(field.value ?? "")}
           required={field.required}
-          className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
         >
           {field.options?.map((option) => (
-            <option key={option.value} value={option.value}>
+            <NativeSelectOption key={option.value} value={option.value}>
               {option.label}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
         {field.help ? (
           <p className="text-xs text-muted-foreground">{field.help}</p>
         ) : null}

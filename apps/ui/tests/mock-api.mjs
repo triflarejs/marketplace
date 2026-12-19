@@ -101,6 +101,7 @@ const account = {
   displayName: "Testing Account",
   kind: "user",
   role: "admin",
+  verified: false,
   hasPublished: true,
   termsAcceptedVersion: 1,
   bio: "Testing hello world.",
@@ -114,6 +115,7 @@ const otherAccount = {
   displayName: "Other Account",
   kind: "user",
   role: "normal",
+  verified: false,
   hasPublished: false,
   bio: "Another publisher.",
   avatarUrl: null,
@@ -142,6 +144,7 @@ const promotableAccount = {
   displayName: "Promotable Account",
   kind: "user",
   role: "normal",
+  verified: false,
   hasPublished: false,
   bio: "Moderated by the admin journeys.",
   avatarUrl: null,
@@ -343,6 +346,16 @@ function initialUsers() {
 
 let users = initialUsers()
 
+// Collections are in-memory for the journeys that create or read one; every
+// reset clears them.
+let collections = []
+let nextCollectionId = 1
+let reviews = []
+let nextReviewId = 1
+let sourceReviews = new Map()
+let follows = []
+let analyticsEnabled = true
+
 /** The profile fields a PATCH is allowed to change, and only those sent. */
 function profileEdits(payload) {
   const fields = [
@@ -384,6 +397,8 @@ const versions = [
     description: "A minimal hello world extension.",
     createdAt: "2026-10-26T09:00:00.000Z",
     publishedAt: "2026-10-26T09:01:00.000Z",
+    changelog: "Adds a second block for greetings.",
+    sourcePublic: true,
     downloads: 1,
     _links: {
       source: `${ORIGIN}/v1/@kamixfox/myextension/versions/0.2.0/source`,
@@ -400,6 +415,7 @@ const versions = [
     description: "A minimal hello world extension.",
     createdAt: "2026-10-25T19:42:25.808Z",
     publishedAt: "2026-10-25T19:42:56.079Z",
+    sourcePublic: true,
     downloads: 4,
     _links: {
       source: `${ORIGIN}/v1/@kamixfox/myextension/versions/0.1.0/source`,
@@ -435,6 +451,7 @@ const secondSummary = {
   description: "A published extension with a release in review.",
   publishedAt: "2026-10-24T09:00:00.000Z",
   downloads: 2,
+  color1: "#E8590C",
 }
 
 const secondPublished = {
@@ -518,6 +535,10 @@ const detail = {
   license: "MIT",
   color1: "#0070F3",
   isUnsandboxed: false,
+  category: "utility",
+  tags: ["hello", "demo"],
+  targets: ["turbowarp", "penguinmod", "mistwarp"],
+  rating: { average: null, count: 0 },
   versions,
 }
 
@@ -529,6 +550,11 @@ const summary = {
   description: "A minimal hello world extension.",
   publishedAt: "2026-10-26T09:01:00.000Z",
   downloads: 5,
+  color1: "#0070F3",
+  category: "utility",
+  tags: ["hello", "demo"],
+  targets: ["turbowarp", "penguinmod", "mistwarp"],
+  rating: { average: null, count: 0 },
 }
 
 const owners = {
@@ -693,6 +719,128 @@ function beginFlow(req, res, link, returnToOverride) {
   res.end()
 }
 
+function reviewSummary() {
+  const visible = reviews.filter((entry) => !entry.hidden)
+  const count = visible.length
+  const sum = visible.reduce((total, entry) => total + entry.rating, 0)
+  return {
+    average: count > 0 ? Math.round((sum / count) * 100) / 100 : null,
+    count,
+  }
+}
+
+function reviewJson(entry) {
+  return {
+    id: String(entry.id),
+    extension: { namespace: "kamixfox", id: "myextension" },
+    author: {
+      namespace: entry.author,
+      displayName: entry.author,
+      verified: entry.author === "kamixfox",
+      avatarUrl: null,
+    },
+    rating: entry.rating,
+    body: entry.body,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+    mine: entry.author === account.namespace,
+    hidden: entry.hidden,
+  }
+}
+
+function followerCount(kind, namespace, id) {
+  return follows.filter(
+    (entry) =>
+      entry.kind === kind &&
+      entry.namespace === namespace &&
+      (kind === "user" || entry.id === id)
+  ).length
+}
+
+function followState(req, kind, namespace, id) {
+  const followers = followerCount(kind, namespace, id)
+  if (!req.headers.authorization) return { followers }
+  const following = follows.some(
+    (entry) =>
+      entry.by === account.namespace &&
+      entry.kind === kind &&
+      entry.namespace === namespace &&
+      (kind === "user" || entry.id === id)
+  )
+  return { followers, viewer: { following } }
+}
+
+function updateFollow(req, res, kind, namespace, id) {
+  if (!req.headers.authorization) {
+    return json(res, 401, { title: "Unauthorized", status: 401 })
+  }
+  const matches = (entry) =>
+    entry.by === account.namespace &&
+    entry.kind === kind &&
+    entry.namespace === namespace &&
+    (kind === "user" || entry.id === id)
+  if (req.method === "POST") {
+    if (!follows.some(matches)) {
+      follows.push({ by: account.namespace, kind, namespace, id })
+    }
+    return json(res, 200, {
+      following: true,
+      followers: followerCount(kind, namespace, id),
+    })
+  }
+  if (req.method === "DELETE") {
+    follows = follows.filter((entry) => !matches(entry))
+    return json(res, 200, {
+      following: false,
+      followers: followerCount(kind, namespace, id),
+    })
+  }
+}
+
+const mockSourceFiles = [
+  { path: "extend.yml", size: 120, sha256: "a".repeat(64), binary: false },
+  { path: "src/index.js", size: 180, sha256: "b".repeat(64), binary: false },
+]
+
+function analyticsSeries(days) {
+  const rows = []
+  const end = new Date("2026-10-26T00:00:00.000Z")
+  for (let index = days - 1; index >= 0; index -= 1) {
+    const day = new Date(end)
+    day.setUTCDate(day.getUTCDate() - index)
+    const step = days - 1 - index
+    const views = (step * 3 + 2) % 7
+    const impressions = (step * 5 + 3) % 11
+    const downloads = step % 5 === 0 ? 1 : 0
+    rows.push({
+      day: day.toISOString().slice(0, 10),
+      views,
+      distinctViews: Math.min(views, 3),
+      impressions,
+      distinctImpressions: Math.min(impressions, 5),
+      downloads,
+    })
+  }
+  return rows
+}
+
+function analyticsTotals(rows) {
+  return rows.reduce(
+    (total, row) => ({
+      views: total.views + row.views,
+      impressions: total.impressions + row.impressions,
+      downloads: total.downloads + row.downloads,
+    }),
+    { views: 0, impressions: 0, downloads: 0 }
+  )
+}
+
+function analyticsRange(days) {
+  const from = new Date("2026-10-26T00:00:00.000Z")
+  from.setUTCDate(from.getUTCDate() - (days - 1))
+  return { days, from: from.toISOString(), to: "2026-10-26T00:00:00.000Z" }
+}
+
 function handle(req, res) {
   const url = new URL(req.url, ORIGIN)
   const path = url.pathname.replace(/^\/v1/, "")
@@ -701,6 +849,16 @@ function handle(req, res) {
   // rather than from whatever an earlier run left behind.
   if (path === "/__reset" && req.method === "POST") {
     users = initialUsers()
+    collections = []
+    nextCollectionId = 1
+    reviews = []
+    nextReviewId = 1
+    sourceReviews = new Map()
+    follows = []
+    analyticsEnabled = true
+    for (const entry of [account, otherAccount, promotableAccount]) {
+      entry.verified = false
+    }
     quotas = initialQuotas()
     outboxEntries = initialOutboxEntries()
     authDrivers = initialAuthDrivers()
@@ -991,6 +1149,45 @@ function handle(req, res) {
     return accountJson(res, self.namespace, self)
   }
 
+  if (path === "/me/analytics" && req.method === "GET") {
+    const token = String(req.headers.authorization ?? "").replace(
+      /^Bearer\s+/,
+      ""
+    )
+    if (!token) {
+      return json(res, 401, { title: "Unauthorized", status: 401 })
+    }
+    const self = token.endsWith("-otheruser") ? otherAccount : account
+    const days = Number(url.searchParams.get("days")) || 30
+    const rows = analyticsSeries(days)
+    return json(res, 200, {
+      namespace: self.namespace,
+      range: analyticsRange(days),
+      totals: analyticsTotals(rows),
+    })
+  }
+
+  if (path === "/reports" && req.method === "GET") {
+    return json(res, 200, {
+      data: [],
+      _links: { self: "/v1/reports", next: null, prev: null },
+    })
+  }
+
+  if (path === "/admin/reports" && req.method === "GET") {
+    return json(res, 200, {
+      data: [],
+      _links: { self: "/v1/admin/reports", next: null, prev: null },
+    })
+  }
+
+  if (path === "/admin/audit" && req.method === "GET") {
+    return json(res, 200, {
+      data: [],
+      _links: { self: "/v1/admin/audit", next: null, prev: null },
+    })
+  }
+
   // Test-only: move an account's revision on, the way another editor's save
   // would, without going through the page that is being tested.
   const bumpMatch = /^\/__revision\/([^/]+)$/.exec(path)
@@ -1000,10 +1197,419 @@ function handle(req, res) {
     return json(res, 200, { namespace, etag: accountEtag(namespace) })
   }
 
+  function collectionSummary(collection) {
+    return {
+      namespace: collection.namespace,
+      slug: collection.slug,
+      title: collection.title,
+      description: collection.description,
+      visibility: collection.visibility,
+      featured: collection.featured,
+      featuredAt: collection.featuredAt,
+      itemCount: collection.items.length,
+      createdAt: collection.createdAt,
+      updatedAt: collection.updatedAt,
+    }
+  }
+
+  function collectionDetail(collection, viewerNamespace) {
+    return {
+      ...collectionSummary(collection),
+      canEdit: viewerNamespace === collection.namespace,
+      items: collection.items.map((item, index) => {
+        const found = [summary, secondSummary].find(
+          (entry) => entry.namespace === item.namespace && entry.id === item.id
+        )
+        return {
+          position: index,
+          note: item.note ?? "",
+          extension: found
+            ? { ...found }
+            : {
+                namespace: item.namespace,
+                id: item.id,
+                name: item.id,
+                version: "1.0.0",
+                description: "An extension in this collection.",
+                publishedAt: "2026-10-01T00:00:00.000Z",
+                downloads: 0,
+                color1: "#0070F3",
+              },
+        }
+      }),
+    }
+  }
+
+  function pageOf(rows) {
+    return {
+      data: rows,
+      _links: { self: "/v1/collections", next: null, prev: null },
+    }
+  }
+
+  const collectionItemMatch =
+    /^\/collections\/([^/]+)\/([^/]+)\/items\/([^/]+)\/([^/]+)$/.exec(path)
+  if (collectionItemMatch) {
+    const [, ns, slug, extNs, extId] = collectionItemMatch
+    const collection = collections.find(
+      (entry) => entry.namespace === ns && entry.slug === slug
+    )
+    if (!collection) {
+      return json(res, 404, { title: "Not Found", status: 404 })
+    }
+    if (req.method === "DELETE") {
+      collection.items = collection.items.filter(
+        (item) => !(item.namespace === extNs && item.id === extId)
+      )
+      collection.updatedAt = new Date().toISOString()
+      res.writeHead(204)
+      return res.end()
+    }
+  }
+
+  const collectionItemsMatch = /^\/collections\/([^/]+)\/([^/]+)\/items$/.exec(
+    path
+  )
+  if (collectionItemsMatch) {
+    const [, ns, slug] = collectionItemsMatch
+    const collection = collections.find(
+      (entry) => entry.namespace === ns && entry.slug === slug
+    )
+    if (!collection) {
+      return json(res, 404, { title: "Not Found", status: 404 })
+    }
+    return readBody(req).then((body) => {
+      const payload = body ? JSON.parse(body) : {}
+      if (req.method === "POST") {
+        const raw = String(payload.extension ?? "").replace(/^@/, "")
+        const [extNs, extId] = raw.split("/")
+        if (
+          extNs &&
+          extId &&
+          !collection.items.some(
+            (item) => item.namespace === extNs && item.id === extId
+          )
+        ) {
+          collection.items.push({
+            namespace: extNs,
+            id: extId,
+            note: payload.note ?? "",
+          })
+        }
+      } else if (req.method === "PUT" && Array.isArray(payload.items)) {
+        const next = []
+        for (const ref of payload.items) {
+          const raw = String(ref).replace(/^@/, "")
+          const [extNs, extId] = raw.split("/")
+          const existing = collection.items.find(
+            (item) => item.namespace === extNs && item.id === extId
+          )
+          if (existing) next.push(existing)
+        }
+        collection.items = next
+      }
+      collection.updatedAt = new Date().toISOString()
+      return json(res, 200, collectionDetail(collection, account.namespace))
+    })
+  }
+
+  const collectionMatch = /^\/collections\/([^/]+)\/([^/]+)$/.exec(path)
+  if (collectionMatch) {
+    const [, ns, slug] = collectionMatch
+    const index = collections.findIndex(
+      (entry) => entry.namespace === ns && entry.slug === slug
+    )
+    if (index === -1) {
+      return json(res, 404, { title: "Not Found", status: 404 })
+    }
+    const collection = collections[index]
+    if (req.method === "DELETE") {
+      collections.splice(index, 1)
+      res.writeHead(204)
+      return res.end()
+    }
+    if (req.method === "PATCH") {
+      return readBody(req).then((body) => {
+        const payload = body ? JSON.parse(body) : {}
+        if (typeof payload.title === "string") collection.title = payload.title
+        if (typeof payload.description === "string")
+          collection.description = payload.description
+        if (typeof payload.visibility === "string")
+          collection.visibility = payload.visibility
+        collection.updatedAt = new Date().toISOString()
+        return json(res, 200, collectionDetail(collection, account.namespace))
+      })
+    }
+    return json(res, 200, collectionDetail(collection, account.namespace))
+  }
+
+  if (
+    (path === "/collections" || path === "/me/collections/saved/items") &&
+    req.method === "POST"
+  ) {
+    return readBody(req).then((body) => {
+      const payload = body ? JSON.parse(body) : {}
+      if (path === "/me/collections/saved/items") {
+        let saved = collections.find(
+          (entry) =>
+            entry.namespace === account.namespace && entry.slug === "saved"
+        )
+        if (!saved) {
+          const now = new Date().toISOString()
+          saved = {
+            id: nextCollectionId++,
+            namespace: account.namespace,
+            slug: "saved",
+            title: "Saved",
+            description: "Extensions you saved for later.",
+            visibility: "private",
+            featured: false,
+            featuredAt: null,
+            createdAt: now,
+            updatedAt: now,
+            items: [],
+          }
+          collections.push(saved)
+        }
+        for (const ref of Array.isArray(payload.extensions)
+          ? payload.extensions
+          : []) {
+          const raw = String(ref).replace(/^@/, "")
+          const [extNs, extId] = raw.split("/")
+          if (!extNs || !extId) continue
+          if (
+            ![summary, secondSummary].some(
+              (entry) => entry.namespace === extNs && entry.id === extId
+            )
+          )
+            continue
+          if (
+            !saved.items.some(
+              (item) => item.namespace === extNs && item.id === extId
+            )
+          ) {
+            saved.items.push({ namespace: extNs, id: extId, note: "" })
+          }
+        }
+        saved.updatedAt = new Date().toISOString()
+        return json(res, 200, collectionDetail(saved, account.namespace))
+      }
+      const title =
+        typeof payload.title === "string" ? payload.title.trim() : ""
+      if (!title) {
+        return json(res, 422, { title: "Validation Error", status: 422 })
+      }
+      const namespace =
+        typeof payload.namespace === "string"
+          ? payload.namespace
+          : account.namespace
+      const slug =
+        typeof payload.slug === "string" && payload.slug
+          ? payload.slug
+          : title
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-+|-+$/g, "") || "collection"
+      if (
+        collections.some(
+          (entry) => entry.namespace === namespace && entry.slug === slug
+        )
+      ) {
+        return json(res, 409, { title: "Conflict", status: 409 })
+      }
+      const now = new Date().toISOString()
+      const collection = {
+        id: nextCollectionId++,
+        namespace,
+        slug,
+        title,
+        description:
+          typeof payload.description === "string" ? payload.description : "",
+        visibility: payload.visibility ?? "public",
+        featured: false,
+        featuredAt: null,
+        createdAt: now,
+        updatedAt: now,
+        items: [],
+      }
+      collections.push(collection)
+      return json(res, 201, collectionDetail(collection, account.namespace))
+    })
+  }
+
+  if (path === "/collections" && req.method === "GET") {
+    const mine = url.searchParams.get("mine") === "true"
+    const featured = url.searchParams.get("featured") === "true"
+    const owner = url.searchParams.get("owner")
+    let rows = collections.filter((entry) =>
+      mine
+        ? entry.namespace === account.namespace
+        : entry.visibility === "public"
+    )
+    if (featured) rows = rows.filter((entry) => entry.featured)
+    if (owner) rows = rows.filter((entry) => entry.namespace === owner)
+    return json(res, 200, pageOf(rows.map(collectionSummary)))
+  }
+
+  const ownerCollectionsMatch = /^\/(?:users|orgs)\/([^/]+)\/collections$/.exec(
+    path
+  )
+  if (ownerCollectionsMatch && req.method === "GET") {
+    const namespace = ownerCollectionsMatch[1]
+    const rows = collections.filter(
+      (entry) => entry.namespace === namespace && entry.visibility === "public"
+    )
+    return json(res, 200, pageOf(rows.map(collectionSummary)))
+  }
+
+  const adminCollectionMatch =
+    /^\/admin\/collections\/([^/]+)\/([^/]+)\/feature$/.exec(path)
+  if (adminCollectionMatch && req.method === "POST") {
+    const [, ns, slug] = adminCollectionMatch
+    const collection = collections.find(
+      (entry) => entry.namespace === ns && entry.slug === slug
+    )
+    if (!collection) {
+      return json(res, 404, { title: "Not Found", status: 404 })
+    }
+    return readBody(req).then((body) => {
+      const payload = body ? JSON.parse(body) : {}
+      collection.featured = payload.featured === true
+      collection.featuredAt = collection.featured
+        ? new Date().toISOString()
+        : null
+      return json(res, 200, collectionDetail(collection, account.namespace))
+    })
+  }
+
+  if (path === "/admin/collections" && req.method === "GET") {
+    return json(res, 200, { data: collections.map(collectionSummary) })
+  }
+
+  const advisoryMatch =
+    /^\/admin\/extensions\/([^/]+)\/([^/]+)\/advisory$/.exec(path)
+  if (advisoryMatch && req.method === "POST") {
+    return json(res, 200, {
+      namespace: advisoryMatch[1],
+      id: advisoryMatch[2],
+      version: null,
+      notified: 0,
+    })
+  }
+
+  const verifyMatch = /^\/admin\/users\/([^/]+)\/verify$/.exec(path)
+  if (verifyMatch) {
+    const namespace = verifyMatch[1]
+    const target = users.find((entry) => entry.namespace === namespace)
+    if (!target) {
+      return json(res, 404, { title: "Not Found", status: 404 })
+    }
+    if (req.method === "POST") {
+      target.verified = true
+      for (const entry of [account, otherAccount, promotableAccount]) {
+        if (entry.namespace === namespace) entry.verified = true
+      }
+      return json(res, 200, {
+        namespace,
+        verified: true,
+        verifiedAt: new Date().toISOString(),
+      })
+    }
+    if (req.method === "DELETE") {
+      target.verified = false
+      for (const entry of [account, otherAccount, promotableAccount]) {
+        if (entry.namespace === namespace) entry.verified = false
+      }
+      return json(res, 200, { namespace, verified: false })
+    }
+  }
+
+  if (path === "/admin/reviews" && req.method === "GET") {
+    const hiddenFilter = url.searchParams.get("hidden")
+    let rows = reviews
+    if (hiddenFilter === "true") rows = rows.filter((entry) => entry.hidden)
+    else if (hiddenFilter === "false")
+      rows = rows.filter((entry) => !entry.hidden)
+    return json(res, 200, {
+      data: rows.map(reviewJson),
+      _links: { self: "/v1/admin/reviews", next: null, prev: null },
+    })
+  }
+
+  const adminReviewMatch = /^\/admin\/reviews\/([^/]+)$/.exec(path)
+  if (adminReviewMatch && req.method === "PATCH") {
+    return readBody(req).then((body) => {
+      const payload = body ? JSON.parse(body) : {}
+      const entry = reviews.find(
+        (row) => String(row.id) === adminReviewMatch[1]
+      )
+      if (!entry) return json(res, 404, { title: "Not Found", status: 404 })
+      entry.hidden = payload.hidden === true
+      return json(res, 200, reviewJson(entry))
+    })
+  }
+
+  if (path === "/admin/source-reviews" && req.method === "GET") {
+    const status = url.searchParams.get("status") ?? "pending"
+    const data = []
+    if (status === "pending") {
+      data.push({
+        digest: "c".repeat(64),
+        status: "pending",
+        note: "",
+        reviewedBy: null,
+        reviewedAt: null,
+        namespace: "kamixfox",
+        extensionId: "myextension",
+        version: "0.2.0",
+        size: 2048,
+      })
+    }
+    for (const [digest, entry] of sourceReviews.entries()) {
+      if (entry.status !== status) continue
+      data.push({ digest, ...entry })
+    }
+    return json(res, 200, { data })
+  }
+
+  const sourceReviewMatch = /^\/admin\/source-reviews\/([0-9a-f]{64})$/.exec(
+    path
+  )
+  if (sourceReviewMatch && req.method === "POST") {
+    return readBody(req).then((body) => {
+      const payload = body ? JSON.parse(body) : {}
+      const entry = {
+        status: payload.status === "flagged" ? "flagged" : "reviewed",
+        note: payload.note ?? "",
+        reviewedBy: account.namespace,
+        reviewedAt: new Date().toISOString(),
+        namespace: "kamixfox",
+        extensionId: "myextension",
+        version: "0.2.0",
+      }
+      sourceReviews.set(sourceReviewMatch[1], entry)
+      return json(res, 200, { digest: sourceReviewMatch[1], ...entry })
+    })
+  }
+
   if (path === "/meta") {
     return json(res, 200, {
       name: "Triflare Marketplace",
       tagline: "Extensions for TurboWarp",
+      categories: [
+        "blocks",
+        "ui",
+        "input",
+        "audio",
+        "graphics",
+        "data",
+        "network",
+        "utility",
+        "game",
+        "other",
+      ],
+      targets: ["turbowarp", "penguinmod", "mistwarp"],
+      tags: [{ tag: "hello", count: 1 }],
       banner,
     })
   }
@@ -1079,6 +1685,56 @@ function handle(req, res) {
       data: [summary, secondSummary],
       _links: { next: null, prev: null },
     })
+  }
+
+  if (path === "/me/follows" && req.method === "GET") {
+    if (!req.headers.authorization) {
+      return json(res, 401, { title: "Unauthorized", status: 401 })
+    }
+    const data = follows
+      .filter((entry) => entry.by === account.namespace)
+      .map((entry, index) => {
+        if (entry.kind === "extension") {
+          const base =
+            entry.namespace === "kamixfox" && entry.id === "myextension"
+              ? summary
+              : entry.namespace === "kamixfox" && entry.id === "secondproject"
+                ? secondSummary
+                : null
+          return {
+            id: String(index + 1),
+            kind: "extension",
+            createdAt: new Date().toISOString(),
+            target: {
+              namespace: entry.namespace,
+              id: entry.id,
+              name: base?.name ?? entry.id,
+              version: base?.version ?? null,
+              description: base?.description ?? "",
+            },
+          }
+        }
+        const profile =
+          entry.namespace === account.namespace
+            ? account
+            : entry.namespace === otherAccount.namespace
+              ? otherAccount
+              : (users.find((row) => row.namespace === entry.namespace) ??
+                otherAccount)
+        return {
+          id: String(index + 1),
+          kind: "user",
+          createdAt: new Date().toISOString(),
+          target: {
+            namespace: profile.namespace,
+            displayName: profile.displayName,
+            kind: profile.kind ?? "user",
+            verified: Boolean(profile.verified),
+            avatarUrl: profile.avatarUrl ?? null,
+          },
+        }
+      })
+    return json(res, 200, { data, _links: { next: null, prev: null } })
   }
 
   if (path === "/notifications") {
@@ -1194,6 +1850,40 @@ function handle(req, res) {
 
   if (path === "/terms" || path === "/privacy") {
     return json(res, 200, legal[path.slice(1)])
+  }
+
+  if (path === "/admin/moderation" && req.method === "GET") {
+    return json(res, 200, { held: [], suspended: [] })
+  }
+
+  if (/^\/admin\/extensions\/[^/]+\/[^/]+\/hold$/.test(path)) {
+    if (req.method === "POST") {
+      return readBody(req).then((body) => {
+        const payload = body ? JSON.parse(body) : {}
+        return json(res, 200, {
+          namespace: "kamixfox",
+          id: "myextension",
+          held: true,
+          reason: payload.reason ?? "",
+          heldAt: new Date().toISOString(),
+          heldBy: "kamixfox",
+          until: null,
+        })
+      })
+    }
+    return json(res, 200, {
+      namespace: "kamixfox",
+      id: "myextension",
+      held: false,
+    })
+  }
+
+  if (/^\/admin\/users\/[^/]+\/suspend$/.test(path)) {
+    const namespace = decodeURIComponent(path.split("/")[3])
+    return json(res, 200, {
+      namespace,
+      suspended: req.method === "POST",
+    })
   }
 
   if (path === "/admin/terms" || path === "/admin/privacy") {
@@ -1500,6 +2190,22 @@ function handle(req, res) {
     return json(res, 200, { namespace, ...current })
   }
 
+  const userFollowMatch = /^\/users\/([^/]+)\/(follow|followers)$/.exec(path)
+  if (userFollowMatch) {
+    const [, namespace, action] = userFollowMatch
+    if (action === "followers" && req.method === "GET") {
+      return json(res, 200, {
+        followers: followerCount("user", namespace),
+      })
+    }
+    if (
+      action === "follow" &&
+      (req.method === "POST" || req.method === "DELETE")
+    ) {
+      return updateFollow(req, res, "user", namespace)
+    }
+  }
+
   const userMatch = /^\/users\/([^/]+)$/.exec(path)
   if (userMatch) {
     const namespace = userMatch[1]
@@ -1520,6 +2226,40 @@ function handle(req, res) {
       if (refuseStaleWrite(req, res, namespace)) return
       return readBody(req).then((body) => {
         const payload = body ? JSON.parse(body) : {}
+        if (typeof payload.namespace === "string") {
+          const nextNamespace = payload.namespace
+          if (
+            nextNamespace === namespace ||
+            users.some((entry) => entry.namespace === nextNamespace)
+          ) {
+            return json(res, 409, {
+              title: "Conflict",
+              status: 409,
+              detail: "That namespace is already taken.",
+            })
+          }
+          const previous = users[index]
+          const renamed = {
+            ...previous,
+            namespace: nextNamespace,
+            displayName: nextNamespace,
+            bio: "",
+            website: null,
+            github: null,
+            avatarUrl: null,
+            bannerUrl: null,
+            hasPublished: false,
+          }
+          users = users.map((entry, at) => (at === index ? renamed : entry))
+          revisions.set(nextNamespace, 1)
+          if (previous.namespace === account.namespace) {
+            Object.assign(account, renamed)
+          }
+          if (previous.namespace === otherAccount.namespace) {
+            Object.assign(otherAccount, renamed)
+          }
+          return accountJson(res, nextNamespace, renamed)
+        }
         const next = { ...users[index], ...profileEdits(payload) }
         users = users.map((entry, at) => (at === index ? next : entry))
         revisions.set(namespace, (revisions.get(namespace) ?? 1) + 1)
@@ -1527,16 +2267,20 @@ function handle(req, res) {
       })
     }
 
+    const profile = (base) => ({
+      ...base,
+      ...followState(req, "user", base.namespace),
+    })
     if (namespace === "kamixfox") {
-      return accountJson(res, namespace, account)
+      return accountJson(res, namespace, profile(account))
     }
     if (namespace === "otheruser") {
-      return accountJson(res, namespace, otherAccount)
+      return accountJson(res, namespace, profile(otherAccount))
     }
     if (index !== -1) {
-      return accountJson(res, namespace, users[index])
+      return accountJson(res, namespace, profile(users[index]))
     }
-    return accountJson(res, namespace, otherAccount)
+    return accountJson(res, namespace, profile(otherAccount))
   }
 
   if (/^\/users\/[^/]+\/webhooks$/.test(path)) {
@@ -1571,10 +2315,14 @@ function handle(req, res) {
         id: "unsandboxed",
         name: "Unsandboxed",
         isUnsandboxed: true,
+        ...followState(req, "extension", namespace, id),
       })
     }
     if (namespace === "kamixfox" && id === "myextension") {
-      return json(res, 200, detail)
+      return json(res, 200, {
+        ...detail,
+        ...followState(req, "extension", namespace, id),
+      })
     }
   }
 
@@ -1582,6 +2330,125 @@ function handle(req, res) {
   if (extensionSub) {
     const [, namespace, id, section, rest] = extensionSub
     if (namespace === "kamixfox") {
+      if (section === "analytics") {
+        if (req.method === "PUT") {
+          return readBody(req).then((body) => {
+            const payload = body ? JSON.parse(body) : {}
+            analyticsEnabled = payload.enabled !== false
+            return json(res, 200, { namespace, id, enabled: analyticsEnabled })
+          })
+        }
+        if (req.method === "GET") {
+          const days = Number(url.searchParams.get("days")) || 30
+          const rows = analyticsSeries(days)
+          return json(res, 200, {
+            namespace,
+            id,
+            enabled: analyticsEnabled,
+            range: analyticsRange(days),
+            totals: analyticsTotals(rows),
+            daily: rows,
+            surfaces: [
+              { surface: "explore", impressions: 9, distinctImpressions: 4 },
+              { surface: "search", impressions: 6, distinctImpressions: 3 },
+            ],
+            versions: [
+              {
+                version: "0.2.0",
+                views: 18,
+                distinctViews: 9,
+                impressions: 11,
+                downloads: 4,
+              },
+            ],
+          })
+        }
+      }
+      if (
+        section === "follow" &&
+        (req.method === "POST" || req.method === "DELETE")
+      ) {
+        return updateFollow(req, res, "extension", namespace, id)
+      }
+      if (section === "followers" && req.method === "GET") {
+        return json(res, 200, {
+          followers: followerCount("extension", namespace, id),
+        })
+      }
+      if (section === "reviews") {
+        if (rest === "/mine") {
+          if (!req.headers.authorization) {
+            return json(res, 401, { title: "Unauthorized", status: 401 })
+          }
+          const mine = reviews.find(
+            (entry) => entry.author === account.namespace
+          )
+          if (req.method === "DELETE") {
+            reviews = reviews.filter(
+              (entry) => entry.author !== account.namespace
+            )
+            res.writeHead(204)
+            return res.end()
+          }
+          return readBody(req).then((body) => {
+            const payload = body ? JSON.parse(body) : {}
+            if (!mine)
+              return json(res, 404, { title: "Not Found", status: 404 })
+            if (
+              Number.isInteger(payload.rating) &&
+              payload.rating >= 1 &&
+              payload.rating <= 5
+            ) {
+              mine.rating = payload.rating
+            }
+            if (typeof payload.body === "string") mine.body = payload.body
+            mine.updatedAt = new Date().toISOString()
+            return json(res, 200, reviewJson(mine))
+          })
+        }
+        if (req.method === "POST") {
+          if (!req.headers.authorization) {
+            return json(res, 401, { title: "Unauthorized", status: 401 })
+          }
+          return readBody(req).then((body) => {
+            const payload = body ? JSON.parse(body) : {}
+            const rating = payload.rating
+            if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+              return json(res, 422, { title: "Validation Error", status: 422 })
+            }
+            let entry = reviews.find((row) => row.author === account.namespace)
+            let created = false
+            if (!entry) {
+              entry = {
+                id: nextReviewId++,
+                author: account.namespace,
+                rating,
+                body: typeof payload.body === "string" ? payload.body : "",
+                hidden: false,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              }
+              reviews.push(entry)
+              created = true
+            } else {
+              entry.rating = rating
+              if (typeof payload.body === "string") entry.body = payload.body
+              entry.updatedAt = new Date().toISOString()
+            }
+            return json(res, created ? 201 : 200, reviewJson(entry))
+          })
+        }
+        const visible = reviews.filter((entry) => !entry.hidden)
+        const mine = reviews.find((entry) => entry.author === account.namespace)
+        return json(res, 200, {
+          extension: { namespace, id },
+          summary: reviewSummary(),
+          viewerReview:
+            req.headers.authorization && mine ? reviewJson(mine) : null,
+          data: visible.map(reviewJson),
+          _links: { self: path, next: null, prev: null },
+        })
+      }
       if (section === "tags") {
         return json(res, 200, {})
       }
@@ -1635,6 +2502,65 @@ function handle(req, res) {
           })
         }
 
+        const diffMatch = /^\/([^/]+)\/diff\/([^/]+)$/.exec(rest)
+        if (diffMatch && req.method === "GET") {
+          const [, from, to] = diffMatch
+          return json(res, 200, {
+            from,
+            to,
+            tooLarge: false,
+            files: [
+              {
+                path: "src/index.js",
+                status: "modified",
+                additions: 1,
+                deletions: 1,
+                hunks: [
+                  {
+                    header: "@@ -1,1 +1,1 @@",
+                    lines: [
+                      { type: "del", text: "// old", oldLine: 1 },
+                      { type: "add", text: "// new", newLine: 1 },
+                    ],
+                  },
+                ],
+              },
+            ],
+          })
+        }
+        if (/^\/[^/]+\/source\/files$/.test(rest) && req.method === "GET") {
+          return json(res, 200, {
+            digest: "c".repeat(64),
+            publicSource: true,
+            review: null,
+            files: mockSourceFiles.map(
+              ({ path: filePath, size, sha256, binary }) => ({
+                path: filePath,
+                size,
+                sha256,
+                binary,
+              })
+            ),
+          })
+        }
+        if (/^\/[^/]+\/source\/file$/.test(rest) && req.method === "GET") {
+          const requested = url.searchParams.get("path")
+          const filePath =
+            requested === "src/index.js" ? "src/index.js" : "extend.yml"
+          return json(res, 200, {
+            digest: "c".repeat(64),
+            review: null,
+            path: filePath,
+            size: 120,
+            sha256: "a".repeat(64),
+            binary: false,
+            text:
+              filePath === "src/index.js"
+                ? "// source\nexport const blocks = {}\n"
+                : "name: mock\n",
+            truncated: false,
+          })
+        }
         const match = /^\/([^/]+)\/(source|download)$/.exec(rest)
         if (match) {
           const [, version, kind] = match

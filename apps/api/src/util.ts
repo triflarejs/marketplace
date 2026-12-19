@@ -112,6 +112,6 @@ export function foldText(value) {
     .toLowerCase();
 }
 
-export function buildSearchText({ name, id, namespace, description }) {
-  return foldText([name, id, namespace, description].join(' '));
+export function buildSearchText({ name, id, namespace, description, tags = [] }) {
+  return foldText([name, id, namespace, description, ...tags].join(' '));
 }

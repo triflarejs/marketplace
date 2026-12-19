@@ -3,7 +3,7 @@ import { exploreKey } from "@/lib/preload"
 
 export { ExplorePage as default } from "@/pages/explore-page"
 
-const SORTS = ["recent", "downloads", "updated", "name"] as const
+const SORTS = ["recent", "downloads", "updated", "name", "rating"] as const
 
 type Sort = (typeof SORTS)[number]
 
@@ -17,10 +17,16 @@ export async function loader({ request }: { request: Request }) {
   const requested = url.searchParams.get("sort") ?? ""
   const sort: Sort = isSort(requested) ? requested : "recent"
   const license = url.searchParams.get("license") ?? ""
+  const category = url.searchParams.get("category") ?? ""
+  const tag = url.searchParams.get("tag") ?? ""
+  const target = url.searchParams.get("target") ?? ""
 
   const options = {
     sort,
     license: license || undefined,
+    category: category || undefined,
+    tag: tag || undefined,
+    target: target || undefined,
     limit: 20,
   }
 
@@ -29,7 +35,11 @@ export async function loader({ request }: { request: Request }) {
     const page = query
       ? await api.extensions.search(query, options)
       : await api.extensions.list(options)
-    return { preload: { [exploreKey(query, sort, license)]: page } }
+    return {
+      preload: {
+        [exploreKey(query, sort, license, category, tag, target)]: page,
+      },
+    }
   } catch {
     return { preload: {} }
   }

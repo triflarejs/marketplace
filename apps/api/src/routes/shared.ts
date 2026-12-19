@@ -15,6 +15,14 @@ export function requireObjectBody(req) {
 // signs in. Both hand back the plaintext token, because the row only holds its
 // hash, and it is shown exactly once.
 export async function createSession(db, userId, sessionTtlMs) {
+  // Every sign-in route creates its session here, so a suspended account is
+  // stopped on every path (password, link, OTP, passkey, provider, device) at
+  // the one point they share.
+  const account = await db.Users.findUnique({
+    where: { Id: userId },
+    select: { SuspendedAt: true },
+  });
+  if (account?.SuspendedAt) throw forbidden('This account is suspended.');
   const token = newToken();
   const session = await db.Sessions.create({
     data: {

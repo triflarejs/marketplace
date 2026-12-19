@@ -304,8 +304,17 @@ model Extensions {
   ExtensionId      String
   CreatedAt        DateTime  @default(now()) @db.Timestamptz(6)
   AnalyticsEnabled Boolean   @default(true)
+  HoldReason        String?
+  HeldAt            DateTime? @db.Timestamptz(6)
+  HeldBy            BigInt?
+  HeldByNamespace   String?
+  HoldUntil         DateTime? @db.Timestamptz(6)
+  RatingSum         Int       @default(0)
+  RatingCount       Int       @default(0)
   Users       Users?    @relation(fields: [NamespaceId], references: [Id], onDelete: SetNull, onUpdate: NoAction)
   Reports     Reports[]
+  CollectionItems CollectionItems[]
+  Reviews     Reviews[]
 
   @@unique([Namespace, ExtensionId])
   @@index([NamespaceId], map: "extensions_namespace_id_idx")
@@ -356,6 +365,7 @@ model Reports {
   TargetExtensionId    String      @default("")
   TargetAccountId      BigInt?
   TargetExtensionRefId BigInt?
+  TargetReviewId       BigInt?
   Reason               String
   Description          String
   Status               String      @default("open")
@@ -563,6 +573,9 @@ model Users {
   BannerUrl                                                  String?
   BlobBytes                                                  BigInt                  @default(0)
   MaxBlobBytes                                               BigInt?
+  SuspendedAt                                                DateTime?               @db.Timestamptz(6)
+  SuspensionReason                                           String?
+  SuspendedByNamespace                                       String?
   AvatarBlobDigest                                           String?
   AvatarContentType                                          String?
   AvatarBytes                                                Int?
@@ -570,6 +583,9 @@ model Users {
   BannerContentType                                          String?
   BannerBytes                                                Int?
   Kind                                                       String                  @default("user")
+  VerifiedAt                                                 DateTime?               @db.Timestamptz(6)
+  VerifiedByNamespace                                        String?
+  Collections                                                Collections[]
   AuditLog                                                   AuditLog[]
   AutomationTokens                                           AutomationTokens[]
   DeviceCodes                                                DeviceCodes[]
@@ -596,6 +612,8 @@ model Users {
   ReportsReporter                                            Reports[]               @relation("reports_reporter")
   ReportsReviewer                                            Reports[]               @relation("reports_reviewer")
   ReportsTargetAccount                                       Reports[]               @relation("reports_target_account")
+  Reviews                                                    Reviews[]
+  Follows                                                    Follows[]
 
   @@unique([Id, Kind])
   @@index([AvatarBlobDigest], map: "users_avatar_blob_idx", where: raw("(\"AvatarBlobDigest\" IS NOT NULL)"))
@@ -632,6 +650,12 @@ model Versions {
   BuildLog           String?
   BuildError         String?
   IsUnsandboxed      Boolean?
+  Category           String?
+  Tags               String[]  @default([])
+  Targets            String[]  @default([])
+  Changelog          String    @default("")
+  PublicSource       Boolean   @default(false)
+  PendingTag         String?
   Warnings           Json      @default("[]")
   Users              Users     @relation(fields: [OwnerId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -680,4 +704,92 @@ model Webhooks {
 
   @@index([Namespace, ExtensionId], map: "webhooks_extension_idx")
   @@index([Namespace], where: raw("\"Active\""))
+}
+
+/// A named, ordered list of extensions owned by an account or organization.
+/// `Namespace` is denormalized for URLs and follows owner renames; items point
+/// at `Extensions.Id` so transfers and id renames keep the link.
+model Collections {
+  Id          BigInt            @id @default(autoincrement())
+  OwnerId     BigInt
+  Namespace   String
+  Slug        String
+  Title       String
+  Description String            @default("")
+  Visibility  String            @default("public")
+  FeaturedAt  DateTime?         @db.Timestamptz(6)
+  FeaturedBy  BigInt?
+  CreatedAt   DateTime          @default(now()) @db.Timestamptz(6)
+  UpdatedAt   DateTime          @default(now()) @db.Timestamptz(6)
+  Users       Users             @relation(fields: [OwnerId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+  Items       CollectionItems[]
+
+  @@unique([Namespace, Slug])
+  @@index([OwnerId])
+}
+
+/// One review per account per extension. Hidden reviews stay in the table for
+/// the moderator's record but do not count toward the cached rating on the
+/// extension row.
+model Reviews {
+  Id                BigInt    @id @default(autoincrement())
+  ExtensionId       BigInt
+  UserId            BigInt
+  Rating            Int
+  Body              String    @default("")
+  HiddenAt          DateTime? @db.Timestamptz(6)
+  HiddenBy          BigInt?
+  HiddenByNamespace String?
+  CreatedAt         DateTime  @default(now()) @db.Timestamptz(6)
+  UpdatedAt         DateTime  @default(now()) @db.Timestamptz(6)
+  Extensions        Extensions @relation(fields: [ExtensionId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+  Users             Users     @relation(fields: [UserId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([ExtensionId, UserId])
+  @@index([ExtensionId, CreatedAt], map: "reviews_extension_created_idx")
+  @@index([ExtensionId, Rating], map: "reviews_extension_rating_idx")
+}
+
+/// One account following an extension or an author. Extension targets point at
+/// `Extensions.Id` so a transfer keeps the followers; author targets point at
+/// `Users.Id`. The target has no foreign key because the column is polymorphic,
+/// so deletes clear the matching rows in the same transaction.
+model Follows {
+  Id         BigInt    @id @default(autoincrement())
+  UserId     BigInt
+  TargetKind String
+  TargetId   BigInt
+  CreatedAt  DateTime  @default(now()) @db.Timestamptz(6)
+  MutedAt    DateTime? @db.Timestamptz(6)
+  Users      Users     @relation(fields: [UserId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([UserId, TargetKind, TargetId])
+  @@index([TargetKind, TargetId])
+  @@index([UserId, Id(sort: Desc)])
+}
+
+/// A moderator's mark on one source archive, keyed by digest so every version
+/// that carries the same source shares the mark.
+model SourceReviews {
+  Id                  BigInt   @id @default(autoincrement())
+  SourceDigest        String   @unique
+  Status              String   @default("reviewed")
+  Note                String   @default("")
+  ReviewedBy          BigInt?
+  ReviewedByNamespace String?
+  ReviewedAt          DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model CollectionItems {
+  CollectionId BigInt
+  ExtensionId  BigInt
+  Position     Int        @default(0)
+  Note         String     @default("")
+  AddedAt      DateTime   @default(now()) @db.Timestamptz(6)
+  Collections  Collections @relation(fields: [CollectionId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+  Extensions   Extensions  @relation(fields: [ExtensionId], references: [Id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([CollectionId, ExtensionId])
+  @@index([ExtensionId])
+  @@index([CollectionId, Position])
 }

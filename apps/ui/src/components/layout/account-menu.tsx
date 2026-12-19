@@ -67,6 +67,7 @@ export function AccountMenu() {
           <Button
             variant="ghost"
             size="icon-sm"
+            className="rounded-full"
             aria-label={`Account menu for ${user.displayName}`}
           />
         }

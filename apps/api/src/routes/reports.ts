@@ -37,9 +37,25 @@ export function makeReportsRouter({ db, config, rateLimiter, termsGate }) {
       ]);
     }
 
-    const namespace = body.targetNamespace;
-    if (typeof namespace !== 'string' || !isValidNamespace(namespace)) {
-      throw fieldErrors([{ field: 'targetNamespace', message: 'Must be a valid namespace.' }]);
+    let namespace = body.targetNamespace;
+    let reviewId: number | null = null;
+    if (targetType === 'review') {
+      const raw =
+        typeof body.targetReviewId === 'string' ? Number(body.targetReviewId) : body.targetReviewId;
+      if (!Number.isSafeInteger(raw) || raw <= 0) {
+        throw fieldErrors([{ field: 'targetReviewId', message: 'Must be a review id.' }]);
+      }
+      reviewId = raw;
+      namespace = undefined;
+    } else {
+      if (typeof namespace !== 'string' || !isValidNamespace(namespace)) {
+        throw fieldErrors([{ field: 'targetNamespace', message: 'Must be a valid namespace.' }]);
+      }
+      if (body.targetReviewId !== undefined) {
+        throw fieldErrors([
+          { field: 'targetReviewId', message: 'Only a report about a review names one.' },
+        ]);
+      }
     }
 
     let extensionId = '';
@@ -88,7 +104,7 @@ export function makeReportsRouter({ db, config, rateLimiter, termsGate }) {
     // report aimed at a transferred extension pointing at the extension, and
     // the target is linked to the row it is held by so the report says which
     // one it is about.
-    const target = await resolveReportTarget(db, { targetType, namespace, extensionId });
+    const target = await resolveReportTarget(db, { targetType, namespace, extensionId, reviewId });
 
     let created;
     try {
@@ -101,6 +117,7 @@ export function makeReportsRouter({ db, config, rateLimiter, termsGate }) {
           TargetExtensionId: target.extensionId ?? '',
           TargetAccountId: target.accountId ?? null,
           TargetExtensionRefId: target.extensionRefId ?? null,
+          TargetReviewId: target.reviewId ?? null,
           Reason: reason,
           Description: description,
           Status: 'open',

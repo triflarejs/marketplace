@@ -18,7 +18,12 @@ It has these tabs:
   or any release the scan flags, waits here. Open the source and warnings,
   then approve it or reject it with a note for the author.
 - **Reports** shows reports people filed. Read the report and the extension,
-  then resolve or dismiss it. An internal note is optional.
+  then resolve or dismiss it. An internal note is optional. Open reports about
+  an extension or an account also offer **Take action** to hold the extension,
+  yank one release, or suspend the account without leaving the queue.
+- **Moderation** lists held extensions and suspended accounts. Release a hold
+  to make the extension public again, or restore an account so it can sign in
+  again.
 - **Audit log** lists administrative actions in time order.
 - **Drivers** changes sign-in, mail, build, and other drivers. See
   [Configure](./configure.md#drivers).
@@ -34,6 +39,20 @@ It has these tabs:
 
 Add a second administrator in **Users** before you remove the administrator
 role from your own account.
+
+## Holds and suspension
+
+A hold hides an extension from search, listings, downloads, badges, and the
+feed. Its owners still see the page with the reason, and they cannot publish,
+change tags, owners, or transfers, or delete it while it is held. A hold can
+have an end time; when it passes, the hold stops applying at once and the next
+maintenance pass clears the row, writes an audit entry, and notifies the
+owners. Holding is separate from yanking a single release, which moves that
+release to `yanked` with a reason.
+
+Suspending an account blocks sign-in and revokes its sessions and automation
+tokens. Its published extensions stay up until you hold them. You cannot
+suspend your own account or another admin; remove the admin role first.
 
 ## Test publishing with the Extend CLI
 

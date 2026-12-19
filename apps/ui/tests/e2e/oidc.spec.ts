@@ -13,7 +13,9 @@ test("single sign-on signs in and keeps the session", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Stay signed in?" })
   ).toBeVisible()
-  await expect(page.getByText("@kamixfox")).toBeVisible()
+  await expect(
+    page.getByRole("main").getByText("@kamixfox", { exact: true })
+  ).toBeVisible()
 
   await page.getByRole("button", { name: "Yes, stay signed in" }).click()
   await expect(page).toHaveURL(/\/dashboard$/)

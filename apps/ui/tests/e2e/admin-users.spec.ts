@@ -150,7 +150,7 @@ test("deleting an account takes it off the registry", async ({ page }) => {
   await openModeration(page, "spamuser")
   await page.getByRole("menuitem", { name: "Delete account" }).click()
 
-  const dialog = page.getByRole("dialog")
+  const dialog = page.getByRole("alertdialog")
   await expect(
     dialog.getByRole("heading", { name: "Delete @spamuser?" })
   ).toBeVisible()

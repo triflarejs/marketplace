@@ -75,6 +75,7 @@ test('extensions lists published extensions, newest first, latest version each',
   assert.deepEqual(Object.keys(byId).sort(), ['alpha', 'beta']);
   assert.equal(byId.alpha, '1.1.0');
   assert.equal(byId.beta, '1.0.0');
+  assert.equal(r.body.data[0].color1, '#ff8800');
   assert.equal(r.body._links.next, null);
 });
 

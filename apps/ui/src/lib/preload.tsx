@@ -12,9 +12,12 @@ export const ORGANIZATIONS_KEY = "organizations"
 export function exploreKey(
   query: string,
   sort: string,
-  license: string
+  license: string,
+  category = "",
+  tag = "",
+  target = ""
 ): string {
-  return `explore|${query}|${sort}|${license}`
+  return `explore|${query}|${sort}|${license}|${category}|${tag}|${target}`
 }
 
 export function authorProfileKey(namespace: string): string {
@@ -23,6 +26,10 @@ export function authorProfileKey(namespace: string): string {
 
 export function authorExtensionsKey(namespace: string): string {
   return `author.extensions|${namespace}`
+}
+
+export function authorCollectionsKey(namespace: string): string {
+  return `author.collections|${namespace}`
 }
 
 export function extensionKey(
@@ -35,6 +42,10 @@ export function extensionKey(
 
 export function legalKey(kind: string): string {
   return `legal|${kind}`
+}
+
+export function collectionKey(namespace: string, slug: string): string {
+  return `collection|${namespace}|${slug}`
 }
 
 export function dashboardKey(namespace?: string): string {
@@ -67,6 +78,7 @@ export const adminKeys = {
   outbox: "admin.outbox",
   legal: "admin.legal",
   reports: (status: string) => `admin.reports|${status}`,
+  moderation: "admin.moderation",
 } as const
 
 export const manageKeys = {

@@ -21,7 +21,7 @@ export const REPORT_REASONS = [
 ];
 
 // What a report may be about.
-export const REPORT_TARGET_TYPES = ['user', 'organization', 'extension'];
+export const REPORT_TARGET_TYPES = ['user', 'organization', 'extension', 'review'];
 
 // The states a report is in. `open` is the queue waiting for a reviewer; the
 // other two are the outcomes a reviewer records.
@@ -61,7 +61,24 @@ const EXISTING_VERSION_STATUSES = ['published', 'deprecated', 'yanked'];
 // The address is kept in the report as well as the link, because the address
 // is what a reviewer reads and what the report still says once the target is
 // gone.
-export async function resolveReportTarget(db, { targetType, namespace, extensionId }) {
+export async function resolveReportTarget(
+  db,
+  { targetType, namespace, extensionId, reviewId = null as number | null },
+) {
+  if (targetType === 'review') {
+    const review = await db.Reviews.findUnique({
+      where: { Id: reviewId },
+      include: {
+        Extensions: { select: { Namespace: true, ExtensionId: true } },
+      },
+    });
+    if (!review) throw notFound('No such review.');
+    return {
+      namespace: review.Extensions.Namespace,
+      extensionId: review.Extensions.ExtensionId,
+      reviewId: review.Id,
+    };
+  }
   if (targetType === 'extension') {
     const address = await resolveExtensionAddress(db, namespace, extensionId);
     if (!address) throw notFound('No such extension.');

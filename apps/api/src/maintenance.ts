@@ -5,6 +5,8 @@ import path from 'node:path';
 import { BLOB_GC_LOCK_KEY, sha256Hex } from './blobs.ts';
 import { withLocks } from './locks.ts';
 import { purgeExpiredPersonalData } from './privacy.ts';
+import { audit } from './audit.ts';
+import { notifyExtensionOwners, releasedMessage } from './moderation.ts';
 
 // Blob garbage collection: a file under blobs/ whose digest no row references is
 // deleted. Sources are handled by removeSourceIfUnused at the call sites that
@@ -148,6 +150,30 @@ export function makeMaintenanceJob({ db, config, blobs }) {
       });
       const purgedRows = Object.values(purged).reduce((sum, count) => sum + count, 0);
       if (purgedRows > 0) log.info(`retention sweep removed ${purgedRows} expired row(s)`);
+
+      const expiredHolds = await db.$queryRaw`
+        UPDATE "Extensions"
+        SET "HoldReason" = NULL, "HeldAt" = NULL, "HeldBy" = NULL,
+            "HeldByNamespace" = NULL, "HoldUntil" = NULL
+        WHERE "HeldAt" IS NOT NULL AND "HoldUntil" IS NOT NULL AND "HoldUntil" <= now()
+        RETURNING "Namespace" AS namespace, "ExtensionId" AS id
+      `;
+      for (const hold of expiredHolds) {
+        await db.$transaction(async (tx) => {
+          await audit(tx, null, 'extension.release', hold, { expired: true });
+          await notifyExtensionOwners(
+            tx,
+            hold.namespace,
+            hold.id,
+            'extension.released',
+            releasedMessage(hold.namespace, hold.id),
+            { namespace: hold.namespace, id: hold.id, expired: true },
+          );
+        });
+      }
+      if (expiredHolds.length > 0) {
+        log.info(`released ${expiredHolds.length} expired extension hold(s)`);
+      }
 
       const removed = await gcBlobs(db, blobs, config);
       if (removed > 0) log.info(`blob gc removed ${removed} orphaned file(s)`);

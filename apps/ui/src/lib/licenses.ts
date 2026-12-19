@@ -1,4 +1,4 @@
-import * as spdxLicenseList from "spdx-license-list"
+import spdxLicenseList from "spdx-license-list"
 
 type SpdxEntry = { name?: string }
 

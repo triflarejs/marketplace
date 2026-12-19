@@ -80,6 +80,10 @@ export function removeSaved(namespace: string, id: string): void {
   )
 }
 
+export function clearSaved(): void {
+  publish([])
+}
+
 function subscribe(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)

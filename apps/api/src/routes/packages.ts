@@ -43,13 +43,17 @@ import {
 import { extensionDetailFromRow, sourceUrl, versionToObject } from '../serialize.ts';
 import {
   addedAsOwnerMessage,
+  deprecatedFollowerMessage,
   invitedAsOwnerMessage,
+  notifyFollowers,
   notifyOwnerCandidate,
   notifyUser,
+  releaseFollowerMessage,
   removedAsOwnerMessage,
   reviewApprovedMessage,
   reviewRejectedMessage,
   withdrawnAsOwnerMessage,
+  yankedFollowerMessage,
 } from '../notify.ts';
 import { extendConfigFilename } from '../product.ts';
 import { requireObjectBody } from './shared.ts';
@@ -66,7 +70,7 @@ import {
 } from '../transfer.ts';
 import { BLOB_GC_LOCK_KEY, sha256Hex, sha512Base64 } from '../blobs.ts';
 import { sourcePathFor, removeSourceIfUnusedInTx, storeSource } from '../sources.ts';
-import { manifestFromProject } from '../project-manifest.ts';
+import { color1FromCompiledCode, manifestFromProject } from '../project-manifest.ts';
 import { extractTarballBuffer } from '../tarball.ts';
 import { compileProject } from '../compiler.ts';
 import { assertNoSymlinkAncestors } from '../safe-fs.ts';
@@ -86,6 +90,7 @@ import {
 import { makeWebhooks, WebhookInputError } from '../webhooks.ts';
 import { makeWebhookDeliveryRoutes } from './webhook-deliveries.ts';
 import { audit, auditSoon } from '../audit.ts';
+import { assertNotHeldForWrite, heldExtension, holdToObject, isHeld } from '../moderation.ts';
 import { decodeCursor, offsetPage, pageToken, parseLimit } from '../pagination.ts';
 
 // Every state a version row can hold (the CHECK in 0001_init.sql plus 0007's
@@ -157,6 +162,15 @@ export function makePackagesRouter({
     return db.Versions.findFirst({
       where: { Namespace: namespace, ExtensionId: id, Version: version },
     });
+  }
+
+  async function sourceReviewMap(rows) {
+    const digests = [...new Set(rows.map((row) => row.SourceDigest).filter(Boolean))];
+    if (digests.length === 0) return new Map();
+    const reviews = await db.SourceReviews.findMany({
+      where: { SourceDigest: { in: digests } },
+    });
+    return new Map(reviews.map((row) => [row.SourceDigest, row]));
   }
 
   // Whether the address has ever held a version. The owner rows outlive a
@@ -249,6 +263,9 @@ export function makePackagesRouter({
     const { namespace, id } = req.params;
     if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
     if (await redirectIfMoved(req, res, '/versions')) return;
+    if ((await isHeld(db, namespace, id)) && !(await maySeeUnpublished(req, namespace, id))) {
+      throw notFound();
+    }
     const { range, status } = req.query;
     if (range !== undefined && (typeof range !== 'string' || !semver.validRange(range.trim()))) {
       throw fieldErrors([{ field: 'range', message: 'Must be a valid SemVer range.' }]);
@@ -297,13 +314,19 @@ export function makePackagesRouter({
     matches.sort((a, b) => semver.rcompare(a.coerced, b.coerced));
 
     const totals = await versionDownloadTotals(db, namespace, id);
+    const marks = await sourceReviewMap(matches.map((entry) => entry.row));
     res.json(
       offsetPage(req, matches.slice(offset, offset + limit), {
         limit,
         offset,
         total: matches.length,
         serialize: (entry) =>
-          versionToObject(entry.row, config, totals.get(entry.row.Version) ?? 0n),
+          versionToObject(
+            entry.row,
+            config,
+            totals.get(entry.row.Version) ?? 0n,
+            marks.get(entry.row.SourceDigest) ?? null,
+          ),
       }),
     );
   });
@@ -333,6 +356,16 @@ export function makePackagesRouter({
         throw fieldErrors([{ field: 'id', message: 'Invalid extension id.' }]);
       }
       if (!isValidNamespace(namespace)) throw notFound();
+      const tag =
+        typeof req.query.tag === 'string' && req.query.tag.length > 0 ? req.query.tag : null;
+      if (tag !== null && (tag === 'latest' || !/^[a-zA-Z0-9-]{1,30}$/.test(tag))) {
+        throw fieldErrors([
+          {
+            field: 'tag',
+            message: 'Must be 1-30 letters, digits, or hyphens; "latest" is reserved.',
+          },
+        ]);
+      }
 
       // The JSON parser is skipped for this path, but nothing stops a crafted
       // request from landing here with a body of another type — a parsed
@@ -353,6 +386,7 @@ export function makePackagesRouter({
       if (!(await isExtensionOwner(req.auth.user, namespace, id))) {
         throw forbidden('You can only publish to an extension you own.');
       }
+      await assertNotHeldForWrite(db, req.auth, namespace, id);
 
       if (await redirectFor(db, namespace, id)) {
         throw conflict('This extension address has been transferred away.');
@@ -488,6 +522,7 @@ export function makePackagesRouter({
         buildLog,
         warnings,
         stagedBy: req.auth.user,
+        tag,
       });
       if (row.Status === 'published') {
         void webhooks.scheduleFor(namespace, id, 'version.published', {
@@ -576,6 +611,9 @@ export function makePackagesRouter({
     const { namespace, id } = req.params;
     if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
     if (await redirectIfMoved(req, res, '/tags')) return;
+    if ((await isHeld(db, namespace, id)) && !(await maySeeUnpublished(req, namespace, id))) {
+      throw notFound();
+    }
     const rows = await db.DistTags.findMany({
       where: { Namespace: namespace, ExtensionId: id },
       select: { Tag: true, Version: true },
@@ -600,6 +638,7 @@ export function makePackagesRouter({
     if (!(await isExtensionOwner(req.auth.user, namespace, id))) {
       throw forbidden('Only an owner or an admin can set tags.');
     }
+    await assertNotHeldForWrite(db, req.auth, namespace, id);
     requireObjectBody(req);
     const version = req.body.version;
     const normalized = normalizeSemver(version);
@@ -642,6 +681,7 @@ export function makePackagesRouter({
     if (!(await isExtensionOwner(req.auth.user, namespace, id))) {
       throw forbidden('Only an owner or an admin can remove tags.');
     }
+    await assertNotHeldForWrite(db, req.auth, namespace, id);
     const { count } = await db.DistTags.deleteMany({
       where: { Namespace: namespace, ExtensionId: id, Tag: tag },
     });
@@ -658,6 +698,15 @@ export function makePackagesRouter({
     if (!isVisible && !(await maySeeUnpublished(req, req.params.namespace, req.params.id))) {
       throw notFound();
     }
+    if (
+      (await isHeld(db, req.params.namespace, req.params.id)) &&
+      !(await maySeeUnpublished(req, req.params.namespace, req.params.id))
+    ) {
+      throw notFound();
+    }
+    const mark = row.SourceDigest
+      ? await db.SourceReviews.findUnique({ where: { SourceDigest: row.SourceDigest } })
+      : null;
     res
       .set('ETag', versionEtag(row))
       .json(
@@ -665,6 +714,7 @@ export function makePackagesRouter({
           row,
           config,
           await versionDownloads(db, row.Namespace, row.ExtensionId, row.Version),
+          mark,
         ),
       );
   });
@@ -687,6 +737,7 @@ export function makePackagesRouter({
     if (!canManage) {
       throw forbidden('Only an owner or an admin can deprecate this version.');
     }
+    await assertNotHeldForWrite(db, req.auth, namespace, id);
     const updated = await db.Versions.update({
       where: { Id: row.Id },
       data: {
@@ -708,6 +759,16 @@ export function makePackagesRouter({
         occurredAt: new Date().toISOString(),
         actor: req.auth.user.Namespace,
       });
+      if (row.Status !== 'deprecated') {
+        await notifyFollowers(db, {
+          namespace,
+          id,
+          kind: 'extension.deprecated',
+          message: deprecatedFollowerMessage(namespace, id, updated.Version, message),
+          payload: { namespace, id, version: updated.Version },
+          actorId: req.auth.user.Id,
+        });
+      }
     }
     res.json(
       versionToObject(
@@ -802,7 +863,7 @@ export function makePackagesRouter({
         // The status guard is part of the update, so a concurrent review that
         // already moved the row is not overwritten.
         const rows = await tx.$queryRaw`
-          UPDATE "Versions" SET "Status" = 'rejected', "RejectionReason" = ${reason}
+          UPDATE "Versions" SET "Status" = 'rejected', "RejectionReason" = ${reason}, "PendingTag" = NULL
           WHERE "Id" = ${row.Id} AND "Status" = 'pending'
           RETURNING *
         `;
@@ -878,6 +939,7 @@ export function makePackagesRouter({
     // lock. The output is content-addressed, so a concurrent approval that loses
     // the status race writes the same bytes and is harmless.
     const shrunk = deferred ? null : await minifyPendingBlob(row);
+    const builtColor1 = builtCode ? color1FromCompiledCode(builtCode) : null;
 
     const promote = async (tx) => {
       // A version waiting for a decision can still be transferred, so the
@@ -915,10 +977,16 @@ export function makePackagesRouter({
         // digest commits, so a sweep cannot unlink the bytes being promoted.
         stored = await blobs.put(shrunk.code);
       }
+      if (builtColor1 && !row.Color1) {
+        await tx.Versions.update({
+          where: { Id: row.Id },
+          data: { Color1: builtColor1 },
+        });
+      }
       const rows = stored
         ? await tx.$queryRaw`
             UPDATE "Versions"
-            SET "Status" = 'published', "PublishedAt" = now(),
+            SET "Status" = 'published', "PublishedAt" = now(), "PendingTag" = NULL,
                 "BlobPath" = ${path.join('blobs', stored.digest.slice(0, 2), stored.digest.slice(2))},
                 "BlobDigest" = ${stored.digest}, "BlobSize" = ${stored.size},
                 "BlobSha512" = ${stored.sha512},
@@ -927,7 +995,7 @@ export function makePackagesRouter({
             RETURNING *
           `
         : await tx.$queryRaw`
-            UPDATE "Versions" SET "Status" = 'published', "PublishedAt" = now()
+            UPDATE "Versions" SET "Status" = 'published', "PublishedAt" = now(), "PendingTag" = NULL
             WHERE "Id" = ${row.Id} AND "Status" = 'pending'
             RETURNING *
           `;
@@ -961,6 +1029,45 @@ export function makePackagesRouter({
           reviewApprovedMessage(row.Namespace, row.ExtensionId, row.Version),
           { namespace: row.Namespace, id: row.ExtensionId, version: row.Version },
         );
+        await notifyFollowers(tx, {
+          namespace: currentNamespace,
+          id: row.ExtensionId,
+          kind: 'extension.release',
+          message: releaseFollowerMessage(
+            rows[0].Name,
+            currentNamespace,
+            row.ExtensionId,
+            row.Version,
+          ),
+          payload: { namespace: currentNamespace, id: row.ExtensionId, version: row.Version },
+          actorId: req.auth.user.Id,
+        });
+        if (row.PendingTag) {
+          await tx.DistTags.upsert({
+            where: {
+              Namespace_ExtensionId_Tag: {
+                Namespace: currentNamespace,
+                ExtensionId: row.ExtensionId,
+                Tag: row.PendingTag,
+              },
+            },
+            create: {
+              OwnerId: row.OwnerId,
+              Namespace: currentNamespace,
+              ExtensionId: row.ExtensionId,
+              Tag: row.PendingTag,
+              Version: row.Version,
+            },
+            update: { Version: row.Version, OwnerId: row.OwnerId },
+          });
+          await audit(
+            tx,
+            req.auth.user,
+            'tag.set',
+            { namespace: currentNamespace, id: row.ExtensionId, version: row.Version },
+            { tag: row.PendingTag },
+          );
+        }
         await audit(tx, req.auth.user, 'version.approve', { namespace, id, version: row.Version });
       }
       return rows[0];
@@ -1031,11 +1138,70 @@ export function makePackagesRouter({
     const { namespace, id } = req.params;
     if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
     const row = await resolveVersion(req.params);
-    if (row.Status !== 'published' && row.Status !== 'deprecated') throw notFound();
+    if (row.Status !== 'published' && row.Status !== 'deprecated' && row.Status !== 'rejected') {
+      throw notFound();
+    }
     if (!(await isExtensionOwner(req.auth.user, namespace, id))) {
-      throw forbidden('You can only yank your own extensions.');
+      throw forbidden('You can only remove releases of your own extensions.');
+    }
+    await assertNotHeldForWrite(db, req.auth, namespace, id);
+    if (row.Status === 'rejected') {
+      // A rejected release is a finished moderation outcome, not a published
+      // version. Removing its row frees the version number and releases the
+      // storage it charged, so the author can publish that version again.
+      const lockKey = `${namespace}/${id}`;
+      const removed = await withLocks(db, [lockKey, BLOB_GC_LOCK_KEY], async (tx) => {
+        const current = await tx.Versions.findUnique({ where: { Id: row.Id } });
+        if (!current) throw notFound();
+        if (current.Status !== 'rejected') {
+          throw conflict('That version is no longer rejected.');
+        }
+        await tx.Versions.delete({ where: { Id: current.Id } });
+        const refund = Number(current.BlobSize ?? 0) + Number(current.SourceSize ?? 0);
+        if (refund > 0) {
+          await tx.$executeRaw`
+            UPDATE "Users" SET "BlobBytes" = GREATEST("BlobBytes" - ${refund}, 0)
+            WHERE "Namespace" = ${current.Namespace}
+          `;
+        }
+        await audit(
+          tx,
+          req.auth.user,
+          'version.dismiss',
+          { namespace, id, version: current.Version },
+          { bytesRefunded: refund },
+        );
+        return current;
+      });
+      try {
+        await withLocks(db, [lockKey, BLOB_GC_LOCK_KEY], async (tx) => {
+          if (removed.BlobDigest) {
+            await blobs.removeIfUnusedInTx(tx, removed.BlobDigest, null);
+          } else if (removed.BlobPath) {
+            await rm(path.join(config.dataDir, removed.BlobPath), { force: true });
+          }
+          if (removed.SourceDigest) {
+            await removeSourceIfUnusedInTx(tx, config, removed.SourceDigest);
+          }
+        });
+      } catch (error) {
+        // The row is already gone. A leftover file costs disk, not correctness.
+        log.error(
+          `version cleanup deferred for ${sanitizeLogText(namespace)}/${sanitizeLogText(id)}: ${sanitizeLogText(error.message)}`,
+        );
+      }
+      res.status(204).end();
+      return;
     }
     await db.Versions.updateMany({ where: { Id: row.Id }, data: { Status: 'yanked' } });
+    await notifyFollowers(db, {
+      namespace,
+      id,
+      kind: 'extension.yanked',
+      message: yankedFollowerMessage(namespace, id, row.Version),
+      payload: { namespace, id, version: row.Version },
+      actorId: req.auth.user.Id,
+    });
     auditSoon(db, req.auth.user, 'version.yank', { namespace, id, version: row.Version });
     void webhooks.scheduleFor(namespace, id, 'version.yanked', {
       version: row.Version,
@@ -1058,6 +1224,9 @@ export function makePackagesRouter({
     const isPublished =
       row.Status === 'published' || row.Status === 'yanked' || row.Status === 'deprecated';
     if (!isPublished && !(row.Status === 'pending' && isAdmin(req.auth))) throw notFound();
+    if ((await isHeld(db, namespace, id)) && !(await maySeeUnpublished(req, namespace, id))) {
+      throw notFound();
+    }
 
     // The bytes are served from their content address, which never changes, so
     // the download URL stays the thing that is checked and counted while the
@@ -1114,6 +1283,9 @@ export function makePackagesRouter({
     const { namespace, id } = req.params;
     if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
     if (!(await extensionExists(namespace, id))) throw notFound();
+    if ((await isHeld(db, namespace, id)) && !(await maySeeUnpublished(req, namespace, id))) {
+      throw notFound();
+    }
     // A two-table join whose output is the response body, kept raw.
     const rows = await db.$queryRaw`
       SELECT u."Namespace" AS namespace, u."DisplayName" AS display_name, u."Role" AS role,
@@ -1175,6 +1347,7 @@ export function makePackagesRouter({
     ) {
       throw notFound();
     }
+    await assertNotHeldForWrite(db, req.auth, targetNamespace, id);
     const existing = await db.Versions.findFirst({
       where: { Namespace: targetNamespace, ExtensionId: id, Status: { not: 'rejected' } },
       select: { Id: true },
@@ -1266,6 +1439,7 @@ export function makePackagesRouter({
             AND u."Namespace" = ${candidate}
         `;
       if (!invite) throw notFound('There is no pending invitation to accept.');
+      await assertNotHeldForWrite(db, req.auth, targetNamespace, id);
       const mine = invite.owner_id === req.auth.user.Id;
       if (!mine && invite.kind !== 'organization') {
         throw forbidden('Only the invited account can accept this invitation.');
@@ -1339,6 +1513,7 @@ export function makePackagesRouter({
     ) {
       throw forbidden('Only an owner or an admin can remove owners.');
     }
+    await assertNotHeldForWrite(db, req.auth, targetNamespace, id);
     const account = await db.Versions.findFirst({
       where: { Namespace: targetNamespace, ExtensionId: id, Status: { not: 'rejected' } },
       select: { Id: true },
@@ -1446,6 +1621,7 @@ export function makePackagesRouter({
     if (!(await mayOfferTransfer(db, req.auth.user, from))) {
       throw forbidden('Only the namespace account or an admin can transfer an extension away.');
     }
+    await assertNotHeldForWrite(db, req.auth, from, id);
     const recipient = await loadTransferRecipient(db, to);
     if (!recipient) throw notFound('No such account to transfer to.');
     if (recipient.Kind === 'organization' && !(await hasOrgOwner(db, recipient.Id))) {
@@ -1488,6 +1664,7 @@ export function makePackagesRouter({
       if (!(await mayReceiveTransfer(db, req.auth.user, to))) {
         throw forbidden('Only the receiving namespace or an admin can accept this transfer.');
       }
+      await assertNotHeldForWrite(db, req.auth, from, id);
       const moved = await db.$transaction(async (tx) => {
         return await acceptTransfer(tx, {
           config,
@@ -1520,6 +1697,7 @@ export function makePackagesRouter({
     if (!(await mayOfferTransfer(db, req.auth.user, from))) {
       throw forbidden('Only the namespace account or an admin can withdraw a transfer.');
     }
+    await assertNotHeldForWrite(db, req.auth, from, id);
     const recipient = await loadTransferRecipient(db, to);
     if (!recipient) throw notFound();
     await db.$transaction(async (tx) => {
@@ -1576,6 +1754,9 @@ export function makePackagesRouter({
     const { namespace, id } = req.params;
     if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
     if (await redirectIfMoved(req, res)) return;
+    const hold = await heldExtension(db, namespace, id);
+    const canSeeHold = hold ? await maySeeUnpublished(req, namespace, id) : false;
+    if (hold && !canSeeHold) throw notFound();
     const rows = await db.Versions.findMany({
       where: { Namespace: namespace, ExtensionId: id, Status: { in: ['published', 'deprecated'] } },
       orderBy: [{ CreatedAt: 'desc' }],
@@ -1584,11 +1765,46 @@ export function makePackagesRouter({
     const versions = [...rows].sort((a, b) => compareSemver(b.Version, a.Version));
     const top = versions.find((row) => row.Status === 'published') ?? versions[0];
     const totals = await versionDownloadTotals(db, namespace, id);
+    const marks = await sourceReviewMap(versions);
+    const identity = await db.Extensions.findUnique({
+      where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+      select: { Id: true, RatingSum: true, RatingCount: true },
+    });
     const summary: any = extensionDetailFromRow(
       top,
-      versions.map((row) => versionToObject(row, config, totals.get(row.Version) ?? 0n)),
+      versions.map((row) =>
+        versionToObject(
+          row,
+          config,
+          totals.get(row.Version) ?? 0n,
+          marks.get(row.SourceDigest) ?? null,
+        ),
+      ),
     );
+    const ratingCount = Number(identity?.RatingCount ?? 0);
+    const ratingSum = Number(identity?.RatingSum ?? 0);
+    summary.rating = {
+      average: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 100) / 100 : null,
+      count: ratingCount,
+    };
+    summary.followers = identity
+      ? await db.Follows.count({ where: { TargetKind: 'extension', TargetId: identity.Id } })
+      : 0;
+    if (req.auth && identity) {
+      const follow = await db.Follows.findUnique({
+        where: {
+          UserId_TargetKind_TargetId: {
+            UserId: req.auth.user.Id,
+            TargetKind: 'extension',
+            TargetId: identity.Id,
+          },
+        },
+        select: { Id: true },
+      });
+      summary.viewer = { following: Boolean(follow) };
+    }
     summary.downloads = await totalDownloads(db, namespace, id);
+    if (hold) summary.hold = holdToObject(hold);
     // The two relations an extension page would otherwise fetch with a second
     // request. The owner is reduced to what a header shows: the public account
     // view is the account's own business, not every reader's.
@@ -1603,7 +1819,12 @@ export function makePackagesRouter({
         : null;
     }
     if (includes?.includes('latestVersion')) {
-      summary.latestVersion = versionToObject(top, config, totals.get(top.Version) ?? 0n);
+      summary.latestVersion = versionToObject(
+        top,
+        config,
+        totals.get(top.Version) ?? 0n,
+        marks.get(top.SourceDigest) ?? null,
+      );
     }
 
     // A public page read is what the publisher's view count means. The call is
@@ -1626,6 +1847,7 @@ export function makePackagesRouter({
       if (!(await isExtensionOwner(req.auth.user, namespace, id))) {
         throw forbidden('You can only delete your own extensions.');
       }
+      await assertNotHeldForWrite(tx, req.auth, namespace, id);
       const found = await tx.Versions.findMany({
         where: { Namespace: namespace, ExtensionId: id },
         select: {
@@ -1642,6 +1864,15 @@ export function makePackagesRouter({
         throw conflict('A publish is in progress for this extension.');
       }
       await tx.Versions.deleteMany({ where: { Namespace: namespace, ExtensionId: id } });
+      const identity = await tx.Extensions.findUnique({
+        where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+        select: { Id: true },
+      });
+      if (identity) {
+        await tx.Follows.deleteMany({
+          where: { TargetKind: 'extension', TargetId: identity.Id },
+        });
+      }
       // The extension is gone, so its identity goes with it. The reports filed
       // about it keep their address and lose only the link to the row, which
       // is the same thing the delete does to every other link in the schema:
@@ -1745,12 +1976,22 @@ async function publishVersion(
   config,
   blobs,
   owner,
-  { id, manifest, code, sourceBuffer, buildLog, warnings = [], stagedBy },
+  {
+    id,
+    manifest,
+    code,
+    sourceBuffer,
+    buildLog,
+    warnings = [],
+    stagedBy,
+    tag = null as string | null,
+  },
 ) {
   const version = normalizeSemver(manifest.version);
   const name = typeof manifest.name === 'string' && manifest.name.length > 0 ? manifest.name : id;
   // A held release is source only: there is no artifact to store or charge yet.
   const codeBuffer = code ?? null;
+  const color1 = manifest.color1 ?? color1FromCompiledCode(codeBuffer) ?? null;
   const charge = (codeBuffer?.length ?? 0) + sourceBuffer.length;
   const digest = codeBuffer ? sha256Hex(codeBuffer) : null;
   const sha512 = codeBuffer ? sha512Base64(codeBuffer) : null;
@@ -1766,6 +2007,7 @@ async function publishVersion(
     id,
     namespace: owner.Namespace,
     description: manifest.description,
+    tags: manifest.tags,
   });
 
   // A risky pattern sends the release to review even when the account has
@@ -1816,10 +2058,16 @@ async function publishVersion(
           License: manifest.license,
           Description: manifest.description,
           Author: manifest.author ?? null,
-          Color1: manifest.color1 ?? null,
+          Color1: color1,
           Color2: manifest.color2 ?? null,
           Color3: manifest.color3 ?? null,
           IsUnsandboxed: manifest.isUnsandboxed ?? null,
+          Category: manifest.category ?? null,
+          Tags: manifest.tags ?? [],
+          Targets: manifest.targets ?? [],
+          Changelog: manifest.changelog ?? '',
+          PublicSource: manifest.publicSource === true,
+          PendingTag: finalStatus === 'pending' ? tag : null,
           BlobPath: blobRelative,
           BlobDigest: digest,
           BlobSize: codeBuffer?.length ?? null,
@@ -1905,6 +2153,42 @@ async function publishVersion(
           PublishedAt: finalStatus === 'published' ? new Date() : null,
         },
       });
+      if (finalStatus === 'published') {
+        await notifyFollowers(tx, {
+          namespace: owner.Namespace,
+          id,
+          kind: 'extension.release',
+          message: releaseFollowerMessage(name, owner.Namespace, id, version),
+          payload: { namespace: owner.Namespace, id, version },
+          actorId: stagedBy?.Id ?? null,
+        });
+      }
+      if (tag && finalStatus === 'published') {
+        await tx.DistTags.upsert({
+          where: {
+            Namespace_ExtensionId_Tag: {
+              Namespace: owner.Namespace,
+              ExtensionId: id,
+              Tag: tag,
+            },
+          },
+          create: {
+            OwnerId: credentialOwner.Id,
+            Namespace: owner.Namespace,
+            ExtensionId: id,
+            Tag: tag,
+            Version: staged.Version,
+          },
+          update: { Version: staged.Version, OwnerId: credentialOwner.Id },
+        });
+        await audit(
+          tx,
+          stagedBy,
+          'tag.set',
+          { namespace: owner.Namespace, id, version: staged.Version },
+          { tag },
+        );
+      }
       // The audit commits with the promotion so a pending publish is never
       // recorded until it sticks, and the write can never race a reset.
       await audit(

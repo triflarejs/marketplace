@@ -9,6 +9,7 @@ const CURSOR_KEY_TYPES = {
     return Number.isSafeInteger(n) && n > 0 ? n : null;
   },
   string: (value) => (typeof value === 'string' && value.length > 0 ? value : null),
+  decimal: (value) => (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value) ? value : null),
   // Whole microseconds since the epoch, as a timestamptz cursor has to be
   // counted. A cursor cannot carry the column as a timestamp string or a Date:
   // JavaScript keeps only milliseconds, and both it and the database driver

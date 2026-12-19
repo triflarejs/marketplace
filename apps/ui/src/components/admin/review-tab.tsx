@@ -1,4 +1,10 @@
-import { CheckIcon, FileCodeIcon, GitCompareIcon, XIcon } from "lucide-react"
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  FileCodeIcon,
+  GitCompareIcon,
+  XIcon,
+} from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -13,6 +19,11 @@ import {
 import { SourceCompareDialog } from "@/components/sources/source-compare-dialog"
 import { SourceViewerDialog } from "@/components/sources/source-viewer-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -216,14 +227,17 @@ export function ReviewTab() {
               ) : null}
 
               {version.buildLog ? (
-                <details className="rounded-md border">
-                  <summary className="cursor-pointer px-2 py-1 text-xs">
+                <Collapsible className="rounded-md border">
+                  <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1 text-left text-xs">
                     Build log
-                  </summary>
-                  <pre className="max-h-60 overflow-auto border-t p-2 font-mono text-2xs whitespace-pre-wrap">
-                    {version.buildLog}
-                  </pre>
-                </details>
+                    <ChevronDownIcon className="size-3 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <pre className="max-h-60 overflow-auto border-t p-2 font-mono text-2xs whitespace-pre-wrap">
+                      {version.buildLog}
+                    </pre>
+                  </CollapsibleContent>
+                </Collapsible>
               ) : null}
             </li>
           )
@@ -231,7 +245,7 @@ export function ReviewTab() {
       </ul>
 
       <SourceViewerDialog
-        key={`${sourceTarget?.namespace ?? ""}/${sourceTarget?.id ?? ""}/${sourceTarget?.version ?? "none"}`}
+        key={`viewer-${sourceTarget?.namespace ?? ""}/${sourceTarget?.id ?? ""}/${sourceTarget?.version ?? "none"}`}
         open={sourceTarget !== null}
         onOpenChange={(open) => !open && setSourceTarget(null)}
         namespace={sourceTarget?.namespace ?? ""}
@@ -241,7 +255,7 @@ export function ReviewTab() {
       />
 
       <SourceCompareDialog
-        key={`${compareTarget?.namespace ?? ""}/${compareTarget?.id ?? ""}/${compareTarget?.version ?? "none"}`}
+        key={`compare-${compareTarget?.namespace ?? ""}/${compareTarget?.id ?? ""}/${compareTarget?.version ?? "none"}`}
         open={compareTarget !== null}
         onOpenChange={(open) => !open && setCompareTarget(null)}
         namespace={compareTarget?.namespace ?? ""}

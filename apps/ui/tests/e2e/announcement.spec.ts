@@ -22,7 +22,7 @@ test.afterEach(async ({ page }) => {
   await announce(page)
 })
 
-test("an announcement is read with the page and sits above the header", async ({
+test("an announcement is read with the page and sits above the content", async ({
   page,
 }) => {
   await announce(page, {
@@ -40,13 +40,13 @@ test("an announcement is read with the page and sits above the header", async ({
   const details = page.getByRole("link", { name: "Details" })
   await expect(details).toHaveAttribute("href", "https://status.example.test")
 
-  // It is a strip at the top of the document, not a notice inside the page.
+  // It is a strip above the page body, not a notice inside the content.
   const track = page.locator(".announcement-track").first()
   const bannerBox = await track.boundingBox()
-  const headerBox = await page.getByRole("banner").boundingBox()
+  const mainBox = await page.getByRole("main").boundingBox()
   expect(bannerBox).not.toBeNull()
-  expect(headerBox).not.toBeNull()
-  expect(bannerBox!.y).toBeLessThan(headerBox!.y)
+  expect(mainBox).not.toBeNull()
+  expect(bannerBox!.y).toBeLessThan(mainBox!.y)
 })
 
 test("an announcement without a link has no details link", async ({ page }) => {

@@ -18,40 +18,28 @@ import { WebhookManager } from "@/components/settings/webhook-manager"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/context/auth"
 import { useAsync } from "@/hooks/use-async"
+import {
+  ORG_MANAGE_TABS,
+  ORG_MANAGE_TAB_ALIASES,
+  resolvePageTab,
+} from "@/lib/page-navigation"
 import { organizationKeys } from "@/lib/preload"
 import { assetUrl, errorMessage, th } from "@/lib/registry"
 import { cn } from "@/lib/utils"
 
-const ORG_TABS = ["profile", "owners", "webhooks", "settings"] as const
-type OrgTab = (typeof ORG_TABS)[number]
-
-const ORG_TAB_ALIASES: Record<string, OrgTab> = {
-  access: "owners",
-  people: "owners",
-  delivery: "webhooks",
-  automation: "webhooks",
-  danger: "settings",
-}
-
-function resolveOrgTab(value: string | null): OrgTab {
-  if (value && (ORG_TABS as readonly string[]).includes(value)) {
-    return value as OrgTab
-  }
-  if (value && ORG_TAB_ALIASES[value]) {
-    return ORG_TAB_ALIASES[value]
-  }
-  return "profile"
-}
-
 export function OrganizationManagePage() {
   const { namespace = "" } = useParams()
   const { user, isAdmin } = useAuth()
-  const [params, setParams] = useSearchParams()
-  const tab = resolveOrgTab(params.get("tab"))
+  const [params] = useSearchParams()
+  const tab = resolvePageTab(
+    ORG_MANAGE_TABS,
+    params.get("tab"),
+    ORG_MANAGE_TAB_ALIASES,
+    "profile"
+  )
 
   const access = useAsync(
     async (signal) => {
@@ -110,31 +98,12 @@ export function OrganizationManagePage() {
         }
       />
 
-      <Tabs
-        value={tab}
-        onValueChange={(value) => {
-          const next = new URLSearchParams(params)
-          next.set("tab", value)
-          setParams(next, { replace: true })
-        }}
-        className="gap-6"
-      >
-        <TabsList
-          variant="line"
-          className="w-full justify-start overflow-x-auto"
-        >
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          <TabsTrigger value="owners">Owners</TabsTrigger>
-          <TabsTrigger value="webhooks">Delivery</TabsTrigger>
-          <TabsTrigger value="settings">Settings</TabsTrigger>
-        </TabsList>
-        <TabsContent value="profile">
-          <OrgProfile namespace={namespace} initial={access.data.org} />
-        </TabsContent>
-        <TabsContent value="owners">
-          <OrgOwners namespace={namespace} />
-        </TabsContent>
-        <TabsContent value="webhooks" className="flex w-full flex-col">
+      {tab === "profile" ? (
+        <OrgProfile namespace={namespace} initial={access.data.org} />
+      ) : null}
+      {tab === "owners" ? <OrgOwners namespace={namespace} /> : null}
+      {tab === "webhooks" ? (
+        <div className="flex w-full flex-col">
           <WebhookManager
             title="Delivery notifications"
             preloadKey={organizationKeys.webhooks(namespace)}
@@ -148,11 +117,13 @@ export function OrganizationManagePage() {
                 th.orgs.webhooks.redeliver(namespace, id, deliveryId),
             }}
           />
-        </TabsContent>
-        <TabsContent value="settings" className="w-full">
+        </div>
+      ) : null}
+      {tab === "settings" ? (
+        <div className="w-full">
           <OrgDanger namespace={namespace} />
-        </TabsContent>
-      </Tabs>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -3,13 +3,23 @@ import {
   BellIcon,
   BookmarkIcon,
   CheckIcon,
+  FolderIcon,
+  PlusIcon,
   SettingsIcon,
   UploadIcon,
 } from "lucide-react"
+import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
 
-import type { ExtensionSummary } from "@/lib/api"
+import type {
+  CollectionSummary,
+  CollectionVisibility,
+  ExtensionSummary,
+  FollowedExtension,
+  FollowedItem,
+  FollowedUser,
+} from "@/lib/api"
 
 import {
   EmptyState,
@@ -20,7 +30,16 @@ import { ButtonLink } from "@/components/common/button-link"
 import { PageHeader } from "@/components/common/page-header"
 import { ExtensionRow } from "@/components/extensions/extension-row"
 import { VersionStatusBadge } from "@/components/extensions/version-status"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/context/auth"
 import { useAsync } from "@/hooks/use-async"
@@ -60,6 +79,50 @@ async function countVersions(
 export function DashboardPage() {
   const { user, isAdmin } = useAuth()
   const saved = useSaved()
+  const [collectionTitle, setCollectionTitle] = useState("")
+  const [collectionVisibility, setCollectionVisibility] =
+    useState<CollectionVisibility>("public")
+  const [creatingCollection, setCreatingCollection] = useState(false)
+
+  const myCollections = useAsync<CollectionSummary[]>(
+    async (signal) => {
+      if (!user) {
+        return []
+      }
+      const page = await th.collections.list({
+        mine: true,
+        limit: 50,
+        signal,
+      })
+      return page.data
+    },
+    [user?.namespace]
+  )
+
+  const following = useAsync<FollowedItem[]>(
+    async (signal) => {
+      if (!user) return []
+      const page = await th.follows.list({ limit: 50, signal })
+      return page.data
+    },
+    [user?.namespace]
+  )
+
+  async function stopFollowing(item: FollowedItem) {
+    try {
+      if (item.kind === "extension") {
+        const target = item.target as FollowedExtension
+        await th.extensions.unfollow(target.namespace, target.id)
+      } else {
+        const target = item.target as FollowedUser
+        await th.users.unfollow(target.namespace)
+      }
+      toast.success("Unfollowed.")
+      following.reload()
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
 
   const data = useAsync(
     async (signal) => {
@@ -157,6 +220,33 @@ export function DashboardPage() {
       )
   )
 
+  async function createCollection(event: React.FormEvent) {
+    event.preventDefault()
+    if (!user) {
+      return
+    }
+    const title = collectionTitle.trim()
+    if (!title) {
+      return
+    }
+    setCreatingCollection(true)
+    try {
+      const created = await th.collections.create({
+        title,
+        visibility: collectionVisibility,
+      })
+      setCollectionTitle("")
+      myCollections.reload()
+      toast.success(
+        `Created @${created.namespace}/${created.slug}. Add extensions from their pages.`
+      )
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setCreatingCollection(false)
+    }
+  }
+
   async function markAllRead() {
     try {
       await th.notifications.markRead({ all: true })
@@ -233,7 +323,13 @@ export function DashboardPage() {
             label: "Unread",
             value: data.data?.notifications.unreadCount ?? 0,
           },
-          { label: "Saved", value: saved.length },
+          {
+            label: "Saved",
+            value: user
+              ? (myCollections.data?.find((entry) => entry.slug === "saved")
+                  ?.itemCount ?? 0)
+              : saved.length,
+          },
         ].map((stat) => (
           <div key={stat.label} className="px-4 py-3">
             <p className="text-xs text-muted-foreground">{stat.label}</p>
@@ -259,6 +355,191 @@ export function DashboardPage() {
           </ButtonLink>
         </div>
       ) : null}
+
+      <section id="collections" className="flex scroll-mt-20 flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-1.5 text-lg font-semibold tracking-tight">
+              <FolderIcon className="size-4" /> Your collections
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Group extensions into shareable lists. Open a collection to edit
+              it or change its order.
+            </p>
+          </div>
+          <Link
+            to="/saved"
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            Saved list
+          </Link>
+        </div>
+        <form onSubmit={createCollection} className="flex flex-wrap gap-2">
+          <Input
+            value={collectionTitle}
+            onChange={(event) => setCollectionTitle(event.target.value)}
+            placeholder="New collection title"
+            aria-label="New collection title"
+            maxLength={80}
+            className="w-full sm:w-auto sm:max-w-xs sm:flex-1"
+          />
+          <Select
+            value={collectionVisibility}
+            onValueChange={(value) =>
+              setCollectionVisibility(value as CollectionVisibility)
+            }
+          >
+            <SelectTrigger aria-label="Visibility" className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="public">Public</SelectItem>
+              <SelectItem value="unlisted">Unlisted</SelectItem>
+              <SelectItem value="private">Private</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={creatingCollection || !collectionTitle.trim()}
+          >
+            <PlusIcon /> {creatingCollection ? "Creating…" : "Create"}
+          </Button>
+        </form>
+        {myCollections.status === "error" ? (
+          <ErrorState
+            message={
+              myCollections.error ?? "We couldn’t load your collections."
+            }
+            onRetry={myCollections.reload}
+          />
+        ) : myCollections.status === "loading" ? (
+          <LoadingRows rows={2} />
+        ) : myCollections.data && myCollections.data.length > 0 ? (
+          <ul className="divide-y overflow-hidden rounded-lg border">
+            {myCollections.data.map((collection) => (
+              <li key={`${collection.namespace}/${collection.slug}`}>
+                <Link
+                  to={
+                    collection.slug === "saved"
+                      ? "/saved"
+                      : `/@${collection.namespace}/collections/${collection.slug}`
+                  }
+                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {collection.title}
+                    </p>
+                    <p className="font-mono text-2xs text-muted-foreground">
+                      @{collection.namespace}/{collection.slug}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {collection.featured ? (
+                      <Badge variant="secondary">featured</Badge>
+                    ) : null}
+                    <Badge variant="outline">{collection.visibility}</Badge>
+                    <span className="font-mono text-2xs text-muted-foreground">
+                      {collection.itemCount}{" "}
+                      {collection.itemCount === 1 ? "item" : "items"}
+                    </span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No collections yet. Create one above, then use “Add to collection”
+            on any extension.
+          </p>
+        )}
+      </section>
+
+      <section id="following" className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Following</h2>
+          <p className="text-sm text-muted-foreground">
+            Extensions and publishers you follow. New releases, deprecations,
+            yanks, and advisories show up in your notifications.
+          </p>
+        </div>
+        {following.status === "error" ? (
+          <ErrorState
+            message={following.error ?? "We couldn’t load what you follow."}
+            onRetry={following.reload}
+          />
+        ) : following.status === "loading" ? (
+          <LoadingRows rows={2} />
+        ) : following.data && following.data.length > 0 ? (
+          <ul className="divide-y overflow-hidden rounded-lg border">
+            {following.data.map((item) => {
+              if (item.kind === "extension") {
+                const target = item.target as FollowedExtension
+                return (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <Link
+                        to={`/@${target.namespace}/${target.id}`}
+                        className="truncate text-sm font-medium hover:underline"
+                      >
+                        {target.name}
+                      </Link>
+                      <p className="font-mono text-2xs text-muted-foreground">
+                        @{target.namespace}/{target.id}
+                        {target.version ? ` · v${target.version}` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => void stopFollowing(item)}
+                    >
+                      Unfollow
+                    </Button>
+                  </li>
+                )
+              }
+              const target = item.target as FollowedUser
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      to={`/@${target.namespace}`}
+                      className="truncate text-sm font-medium hover:underline"
+                    >
+                      {target.displayName}
+                    </Link>
+                    <p className="font-mono text-2xs text-muted-foreground">
+                      @{target.namespace}
+                      {target.kind === "organization" ? " · organization" : ""}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => void stopFollowing(item)}
+                  >
+                    Unfollow
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            You do not follow anything yet. Use Follow on an extension page or
+            an author profile.
+          </p>
+        )}
+      </section>
 
       {data.status === "error" ? (
         <ErrorState

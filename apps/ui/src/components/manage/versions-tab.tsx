@@ -1,4 +1,5 @@
 import {
+  ChevronDownIcon,
   DownloadIcon,
   FileCodeIcon,
   GitCompareIcon,
@@ -15,6 +16,11 @@ import { VersionStatusBadge } from "@/components/extensions/version-status"
 import { SourceCompareDialog } from "@/components/sources/source-compare-dialog"
 import { SourceViewerDialog } from "@/components/sources/source-viewer-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -99,7 +105,11 @@ export function VersionsTab({
         extension.id,
         yankTarget.version
       )
-      toast.success("Version removed.")
+      toast.success(
+        yankTarget.status === "rejected"
+          ? "Rejected release dismissed."
+          : "Version removed."
+      )
       setYankTarget(null)
       hidden.reload()
       onChanged?.()
@@ -129,7 +139,8 @@ export function VersionsTab({
         <h2 className="text-base font-medium">Releases</h2>
         <p className="text-sm text-muted-foreground">
           Deprecating keeps a release available with a notice. Removing a
-          release takes it out of the registry.
+          release takes it out of the registry. Dismissing a rejected release
+          deletes it and frees its version number so you can publish it again.
           {waitingForReview
             ? " A release in review is published or sent back by a moderator, so it cannot be removed here."
             : null}
@@ -223,6 +234,15 @@ export function VersionsTab({
                       <Trash2Icon /> Remove release
                     </Button>
                   ) : null}
+                  {version.status === "rejected" ? (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setYankTarget(version)}
+                    >
+                      <Trash2Icon /> Dismiss
+                    </Button>
+                  ) : null}
                 </div>
               </div>
               {version.rejectionReason ? (
@@ -236,14 +256,17 @@ export function VersionsTab({
                 </p>
               ) : null}
               {version.buildLog && version.status !== "published" ? (
-                <details className="rounded-md border">
-                  <summary className="cursor-pointer px-2 py-1 text-xs">
+                <Collapsible className="rounded-md border">
+                  <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1 text-left text-xs">
                     Build log
-                  </summary>
-                  <pre className="max-h-60 overflow-auto border-t p-2 font-mono text-2xs whitespace-pre-wrap">
-                    {version.buildLog}
-                  </pre>
-                </details>
+                    <ChevronDownIcon className="size-3 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <pre className="max-h-60 overflow-auto border-t p-2 font-mono text-2xs whitespace-pre-wrap">
+                      {version.buildLog}
+                    </pre>
+                  </CollapsibleContent>
+                </Collapsible>
               ) : null}
             </li>
           ))}
@@ -282,7 +305,7 @@ export function VersionsTab({
       </Dialog>
 
       <SourceViewerDialog
-        key={`${extension.namespace}/${extension.id}/${sourceTarget?.version ?? "none"}`}
+        key={`viewer-${extension.namespace}/${extension.id}/${sourceTarget?.version ?? "none"}`}
         open={sourceTarget !== null}
         onOpenChange={(open) => !open && setSourceTarget(null)}
         namespace={extension.namespace}
@@ -292,7 +315,7 @@ export function VersionsTab({
       />
 
       <SourceCompareDialog
-        key={`${extension.namespace}/${extension.id}/${compareTarget?.version ?? "none"}`}
+        key={`compare-${extension.namespace}/${extension.id}/${compareTarget?.version ?? "none"}`}
         open={compareTarget !== null}
         onOpenChange={(open) => !open && setCompareTarget(null)}
         namespace={extension.namespace}
@@ -304,9 +327,21 @@ export function VersionsTab({
       <ConfirmDialog
         open={yankTarget !== null}
         onOpenChange={(open) => !open && setYankTarget(null)}
-        title={`Remove v${yankTarget?.version}?`}
-        description="The release and its compiled file are removed. Anyone using this exact version will no longer be able to install it."
-        confirmLabel="Remove release"
+        title={
+          yankTarget?.status === "rejected"
+            ? `Dismiss v${yankTarget?.version}?`
+            : `Remove v${yankTarget?.version}?`
+        }
+        description={
+          yankTarget?.status === "rejected"
+            ? "The rejected release is deleted and its version number is free again. The rejection note is kept in the audit log."
+            : "The release and its compiled file are removed. Anyone using this exact version will no longer be able to install it."
+        }
+        confirmLabel={
+          yankTarget?.status === "rejected"
+            ? "Dismiss release"
+            : "Remove release"
+        }
         confirmPhrase={yankTarget ? `v${yankTarget.version}` : undefined}
         destructive
         pending={pending}

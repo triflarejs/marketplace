@@ -1,7 +1,11 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import type { MailOutboxDetail, MailOutboxStatus } from "@/lib/api"
+import type {
+  MailOutboxDetail,
+  MailOutboxEntry,
+  MailOutboxStatus,
+} from "@/lib/api"
 import { ApiError } from "@/lib/api/errors"
 
 import { humanizeKind } from "@/lib/format"
@@ -126,9 +130,9 @@ export function OutboxTab() {
         </Select>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border">
-        <Table>
-          <TableHeader>
+      <div className="rounded-lg border sm:overflow-x-auto">
+        <Table className="block sm:table">
+          <TableHeader className="hidden sm:table-header-group">
             <TableRow>
               <TableHead>When</TableHead>
               <TableHead>To</TableHead>
@@ -139,56 +143,59 @@ export function OutboxTab() {
               <TableHead />
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="flex flex-col sm:table-row-group">
             {entries.items.length === 0 ? (
-              <TableRow>
+              <TableRow className="flex p-3 sm:table-row sm:p-0">
                 <TableCell
                   colSpan={7}
-                  className="py-8 text-center text-sm text-muted-foreground"
+                  className="w-full p-0 py-5 text-center text-sm text-muted-foreground sm:p-2"
                 >
                   Nothing has been sent yet.
                 </TableCell>
               </TableRow>
             ) : (
               entries.items.map((entry) => (
-                <TableRow key={entry.id}>
+                <TableRow
+                  key={entry.id}
+                  className="flex flex-wrap items-start gap-x-2 gap-y-1 p-3 sm:table-row sm:p-0"
+                >
+                  <TableCell className="order-1 min-w-0 flex-1 truncate p-0 text-xs sm:order-none sm:max-w-[220px] sm:flex-none sm:p-2">
+                    {entry.subject}
+                  </TableCell>
+                  <TableCell className="order-2 shrink-0 p-0 sm:order-none sm:p-2">
+                    <StatusBadge status={entry.status} />
+                  </TableCell>
+                  <TableCell className="order-3 min-w-0 basis-full truncate p-0 font-mono text-2xs text-muted-foreground sm:order-none sm:basis-auto sm:p-2 sm:text-foreground">
+                    {entry.to}
+                  </TableCell>
                   <TableCell
-                    className="text-xs whitespace-nowrap text-muted-foreground"
+                    className={
+                      entry.lastError
+                        ? "order-4 line-clamp-2 min-w-0 basis-full p-0 text-2xs whitespace-normal text-destructive sm:order-none sm:line-clamp-none sm:max-w-[260px] sm:truncate sm:p-2 sm:text-muted-foreground"
+                        : "hidden p-0 text-2xs text-muted-foreground sm:table-cell sm:p-2"
+                    }
+                  >
+                    {entry.lastError ?? "—"}
+                  </TableCell>
+                  <TableCell
+                    className="order-5 shrink-0 p-0 text-xs whitespace-nowrap text-muted-foreground sm:order-none sm:p-2"
                     title={formatDate(entry.createdAt)}
                   >
                     {formatRelative(entry.createdAt)}
                   </TableCell>
-                  <TableCell className="font-mono text-2xs">
-                    {entry.to}
+                  <TableCell className="order-6 shrink-0 p-0 text-2xs text-muted-foreground sm:order-none sm:p-2 sm:text-xs sm:text-foreground">
+                    {entry.attempts}
+                    <span className="sm:hidden">
+                      {entry.attempts === 1 ? " attempt" : " attempts"}
+                    </span>
                   </TableCell>
-                  <TableCell className="max-w-[220px] truncate text-xs">
-                    {entry.subject}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={entry.status} />
-                  </TableCell>
-                  <TableCell className="text-xs">{entry.attempts}</TableCell>
-                  <TableCell className="max-w-[260px] truncate text-2xs text-muted-foreground">
-                    {entry.lastError ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setReading(entry.id)}
-                    >
-                      Read
-                    </Button>
-                    {entry.status === "sent" ? null : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={retrying === entry.id}
-                        onClick={() => void retry(entry.id)}
-                      >
-                        {retrying === entry.id ? "Retrying…" : "Retry"}
-                      </Button>
-                    )}
+                  <TableCell className="order-7 ml-auto p-0 text-right whitespace-nowrap sm:order-none sm:ml-0 sm:p-2">
+                    <OutboxActions
+                      entry={entry}
+                      retrying={retrying === entry.id}
+                      onRead={() => setReading(entry.id)}
+                      onRetry={() => void retry(entry.id)}
+                    />
                   </TableCell>
                 </TableRow>
               ))
@@ -225,6 +232,36 @@ export function OutboxTab() {
           ) : null}
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function OutboxActions({
+  entry,
+  retrying,
+  onRead,
+  onRetry,
+}: {
+  entry: MailOutboxEntry
+  retrying: boolean
+  onRead: () => void
+  onRetry: () => void
+}) {
+  return (
+    <div className="flex justify-end gap-1">
+      <Button variant="ghost" size="sm" onClick={onRead}>
+        Read
+      </Button>
+      {entry.status === "sent" ? null : (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={retrying}
+          onClick={onRetry}
+        >
+          {retrying ? "Retrying…" : "Retry"}
+        </Button>
+      )}
     </div>
   )
 }

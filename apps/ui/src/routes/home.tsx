@@ -7,11 +7,12 @@ export async function loader() {
   const api = serverApi()
 
   try {
-    const [meta, stats, trending, recent] = await Promise.all([
+    const [meta, stats, trending, recent, collections] = await Promise.all([
       api.instance.meta(),
       api.instance.stats(),
       api.extensions.trending({ limit: 5 }),
       api.extensions.list({ sort: "recent", limit: 6 }),
+      api.collections.list({ featured: true }),
     ])
     return {
       preload: {
@@ -20,6 +21,7 @@ export async function loader() {
           stats,
           trending: trending.data,
           recent: recent.data,
+          collections: collections.data,
         },
       },
     }

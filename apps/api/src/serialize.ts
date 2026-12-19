@@ -45,6 +45,7 @@ export function userToObject(row, config) {
     displayName: row.DisplayName,
     kind: row.Kind ?? 'user',
     role: row.Role,
+    verified: Boolean(row.VerifiedAt),
     hasPublished: row.HasPublished,
     bio: row.Bio ?? '',
     website: row.Website ?? null,
@@ -68,6 +69,7 @@ export function organizationToObject(row, config) {
   return {
     namespace: row.Namespace,
     displayName: row.DisplayName,
+    verified: Boolean(row.VerifiedAt),
     bio: row.Bio ?? '',
     website: row.Website ?? null,
     github: row.Github ?? null,
@@ -141,6 +143,7 @@ function reportTarget(row) {
     type: row.TargetType,
     namespace: row.TargetNamespace,
     id: row.TargetExtensionId || null,
+    reviewId: row.TargetReviewId ? String(row.TargetReviewId) : null,
   };
 }
 
@@ -201,7 +204,12 @@ function versionLinks(config, row) {
   return links;
 }
 
-export function versionToObject(row: any, config: any, downloads: any = 0) {
+export function versionToObject(
+  row: any,
+  config: any,
+  downloads: any = 0,
+  sourceReview: any = null,
+) {
   const out: any = {
     namespace: row.Namespace,
     id: row.ExtensionId,
@@ -214,6 +222,7 @@ export function versionToObject(row: any, config: any, downloads: any = 0) {
     downloads: Number(downloads),
   };
   if (row.Author) out.author = row.Author;
+  if (row.Changelog) out.changelog = row.Changelog;
   if (row.PublishedAt) out.publishedAt = row.PublishedAt.toISOString();
   if (Array.isArray(row.Warnings) && row.Warnings.length > 0) out.warnings = row.Warnings;
   if (row.Status === 'deprecated') {
@@ -232,6 +241,15 @@ export function versionToObject(row: any, config: any, downloads: any = 0) {
     }
     out.dist = dist;
   }
+  if (row.PublicSource && (row.Status === 'published' || row.Status === 'deprecated')) {
+    out.sourcePublic = true;
+  }
+  if (sourceReview) {
+    out.sourceReview = {
+      status: sourceReview.Status,
+      reviewedAt: sourceReview.ReviewedAt.toISOString(),
+    };
+  }
   out._links = versionLinks(config, row);
   return out;
 }
@@ -249,6 +267,8 @@ export function sourceUrl(config, namespace, id, version) {
 }
 
 export function extensionSummaryFromRow(row) {
+  const ratingCount = Number(row.RatingCount ?? 0);
+  const ratingSum = Number(row.RatingSum ?? 0);
   return {
     namespace: row.Namespace,
     id: row.ExtensionId,
@@ -256,6 +276,14 @@ export function extensionSummaryFromRow(row) {
     version: row.Version,
     description: row.Description,
     publishedAt: row.PublishedAt.toISOString(),
+    color1: row.Color1 ?? null,
+    category: row.Category ?? null,
+    tags: Array.isArray(row.Tags) ? row.Tags : [],
+    targets: Array.isArray(row.Targets) ? row.Targets : [],
+    rating: {
+      average: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 100) / 100 : null,
+      count: ratingCount,
+    },
   };
 }
 
@@ -265,7 +293,6 @@ export function extensionDetailFromRow(row, versions) {
     author: row.Author ?? '',
     license: row.License,
     isUnsandboxed: row.IsUnsandboxed ?? null,
-    color1: row.Color1 ?? null,
     color2: row.Color2 ?? null,
     color3: row.Color3 ?? null,
     versions,

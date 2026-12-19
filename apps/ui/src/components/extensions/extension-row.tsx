@@ -13,7 +13,9 @@ import type { ExtensionSummary } from "@/lib/api"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { formatNumber, formatRelative, initials } from "@/lib/format"
+import { ExtensionIcon } from "@/components/extensions/extension-icon"
+import { StarRating } from "@/components/extensions/star-rating"
+import { formatNumber, formatRelative } from "@/lib/format"
 import { toggleSaved, useSaved } from "@/lib/saved"
 import { cn } from "@/lib/utils"
 
@@ -47,12 +49,11 @@ export function ExtensionRow({
         to={`/@${extension.namespace}/${extension.id}`}
         className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3.5"
       >
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-sm font-semibold text-muted-foreground"
-        >
-          {initials(extension.name).slice(0, 1) || "?"}
-        </span>
+        <ExtensionIcon
+          name={extension.name}
+          color1={extension.color1}
+          className="mt-0.5"
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="font-medium">{extension.name}</span>
@@ -79,6 +80,12 @@ export function ExtensionRow({
               <DownloadIcon className="size-3" />
               {formatNumber(extension.downloads)}
             </span>
+            {extension.rating && extension.rating.count > 0 ? (
+              <StarRating
+                value={extension.rating.average}
+                count={extension.rating.count}
+              />
+            ) : null}
             <span className="hidden sm:inline">
               Published {formatRelative(extension.publishedAt)}
             </span>

@@ -2,7 +2,9 @@ import { HttpClient } from "./http"
 import {
   AdminResource,
   AuthResource,
+  CollectionsResourceImpl,
   ExtensionsResource,
+  FollowsResource,
   InstanceResource,
   NotificationsResource,
   OrgsResource,
@@ -14,8 +16,10 @@ import {
 import type {
   AdminResource as AdminResourceShape,
   ApiClientOptions,
+  CollectionsResource,
   AuthResource as AuthResourceShape,
   ExtensionsResource as ExtensionsResourceShape,
+  FollowsResource as FollowsResourceShape,
   InstanceResource as InstanceResourceShape,
   NotificationsResource as NotificationsResourceShape,
   OrgsResource as OrgsResourceShape,
@@ -34,7 +38,9 @@ export class ApiClient {
   readonly users: UsersResourceShape
   readonly orgs: OrgsResourceShape
   readonly notifications: NotificationsResourceShape
+  readonly follows: FollowsResourceShape
   readonly reports: ReportsResourceShape
+  readonly collections: CollectionsResource
   readonly extensions: ExtensionsResourceShape
   readonly instance: InstanceResourceShape
   readonly admin: AdminResourceShape
@@ -49,7 +55,9 @@ export class ApiClient {
     this.users = new UsersResource(this.#http)
     this.orgs = new OrgsResource(this.#http)
     this.notifications = new NotificationsResource(this.#http)
+    this.follows = new FollowsResource(this.#http)
     this.reports = new ReportsResource(this.#http)
+    this.collections = new CollectionsResourceImpl(this.#http)
     this.extensions = new ExtensionsResource(this.#http)
     this.instance = new InstanceResource(this.#http)
     this.admin = new AdminResource(this.#http)

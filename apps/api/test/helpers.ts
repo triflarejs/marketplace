@@ -292,7 +292,8 @@ export async function resetDb() {
         "WebhookDeliveries", "Webhooks", "AuthIdentities", "AuthChallenges", "MailOutbox", "OidcFlows",
         "Passkeys", "MfaBackupCodes", "MfaChallenges", "DeviceCodes", "AuditLog", "ExtensionOwnerInvites",
         "ExtensionOwners", "ExtensionRedirects", "ExtensionTombstones", "ExtensionTransfers", "Extensions",
-        "IdempotencyKeys", "Reports", "OrganizationOwners"
+        "IdempotencyKeys", "Reports", "OrganizationOwners", "Reviews", "SourceReviews",
+        "Collections", "CollectionItems", "Follows"
         RESTART IDENTITY CASCADE
       `);
       break;
@@ -447,6 +448,17 @@ export async function projectTarball(opts: any = {}) {
       ...(opts.buildHooks?.before ?? []).map((command) => `    - ${JSON.stringify(command)}`),
       ...(opts.buildHooks?.after ? ['  after:'] : []),
       ...(opts.buildHooks?.after ?? []).map((command) => `    - ${JSON.stringify(command)}`),
+      ...(opts.category === undefined ? [] : [`category: ${JSON.stringify(opts.category)}`]),
+      ...(opts.tags === undefined
+        ? []
+        : [`tags: [${opts.tags.map((tag) => JSON.stringify(tag)).join(', ')}]`]),
+      ...(opts.targets === undefined
+        ? []
+        : [`targets: [${opts.targets.map((target) => JSON.stringify(target)).join(', ')}]`]),
+      ...(opts.changelog === undefined ? [] : [`changelog: ${JSON.stringify(opts.changelog)}`]),
+      ...(opts.publicSource === undefined
+        ? []
+        : [`publicSource: ${JSON.stringify(opts.publicSource)}`]),
       `extension:`,
       `  id: ${scalar(id)}`,
       `  name: ${scalar(opts.extensionName ?? opts.name ?? id)}`,

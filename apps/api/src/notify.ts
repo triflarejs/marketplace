@@ -100,3 +100,79 @@ export function addedAsOrgOwnerMessage(actorNamespace, namespace) {
 export function removedAsOrgOwnerMessage(actorNamespace, namespace) {
   return `You were removed as an owner of @${namespace} by @${actorNamespace}.`;
 }
+
+// Fan out an event to everyone following the extension or its author. Both
+// target kinds share one statement so an account following both gets one row,
+// and owners are left out because they caused the event or already manage it.
+export async function notifyFollowers(
+  tx,
+  { namespace, id, kind, message, payload = {}, actorId = null }: any,
+) {
+  const extension = await tx.Extensions.findUnique({
+    where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+    select: { Id: true },
+  });
+  if (!extension) return 0;
+  const rows = await tx.$queryRaw`
+    INSERT INTO "Notifications" ("UserId", "Kind", "Message", "Payload")
+    SELECT DISTINCT u."Id", ${kind}, ${message}, ${payload}::jsonb
+    FROM "Users" u
+    WHERE (
+      EXISTS (
+        SELECT 1 FROM "Follows" f
+        WHERE f."UserId" = u."Id"
+          AND f."TargetKind" = 'extension'
+          AND f."TargetId" = ${extension.Id}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "Follows" f
+        JOIN "Users" author ON author."Id" = f."TargetId"
+        WHERE f."UserId" = u."Id"
+          AND f."TargetKind" = 'user'
+          AND author."Namespace" = ${namespace}
+          AND author."Kind" IN ('user', 'organization')
+      )
+    )
+    AND u."SuspendedAt" IS NULL
+    AND u."Namespace" <> ${namespace}
+    ${actorId === null ? Prisma.empty : Prisma.sql`AND u."Id" <> ${actorId}`}
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "OrganizationOwners" g
+      JOIN "Users" org ON org."Id" = g."OrgId" AND org."Kind" = 'organization'
+      WHERE g."UserId" = u."Id" AND org."Namespace" = ${namespace}
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "ExtensionOwners" eo
+      WHERE eo."Namespace" = ${namespace}
+        AND eo."ExtensionId" = ${id}
+        AND (
+          eo."OwnerId" = u."Id"
+          OR EXISTS (
+            SELECT 1 FROM "OrganizationOwners" og
+            WHERE og."OrgId" = eo."OwnerId" AND og."UserId" = u."Id"
+          )
+        )
+    )
+    RETURNING 1
+  `;
+  return rows.length;
+}
+
+export function releaseFollowerMessage(name, namespace, id, version) {
+  return `${name}@${version} was released at @${namespace}/${id}.`;
+}
+
+export function deprecatedFollowerMessage(namespace, id, version, message) {
+  return `@${namespace}/${id}@${version} was deprecated: ${message}`;
+}
+
+export function yankedFollowerMessage(namespace, id, version) {
+  return `@${namespace}/${id}@${version} was yanked from the registry.`;
+}
+
+export function advisoryFollowerMessage(namespace, id, message) {
+  return `Security advisory for @${namespace}/${id}: ${message}`;
+}

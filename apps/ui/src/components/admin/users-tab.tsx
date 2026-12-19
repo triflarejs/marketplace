@@ -4,6 +4,7 @@ import {
   ShieldCheckIcon,
   ShieldMinusIcon,
   TrashIcon,
+  UserXIcon,
 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
@@ -18,7 +19,17 @@ import {
   LoadingRows,
 } from "@/components/common/async-state"
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { UserAvatar } from "@/components/common/user-avatar"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,6 +62,9 @@ export function UsersTab() {
   const [pending, setPending] = useState<string | null>(null)
   const [storageTarget, setStorageTarget] = useState<User | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
+  const [suspendTarget, setSuspendTarget] = useState<User | null>(null)
+  const [suspendReason, setSuspendReason] = useState("")
+  const [suspendPending, setSuspendPending] = useState(false)
 
   async function setRole(target: User, role: UserRole) {
     setPending(target.namespace)
@@ -66,6 +80,55 @@ export function UsersTab() {
           ? `@${updated.namespace} is an admin now.`
           : `@${updated.namespace} is no longer an admin.`
       )
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  async function suspend(target: User) {
+    setSuspendPending(true)
+    try {
+      await th.admin.suspendUser(target.namespace, {
+        reason: suspendReason.trim(),
+      })
+      accounts.setItems(
+        accounts.items.map((entry) =>
+          entry.namespace === target.namespace
+            ? {
+                ...entry,
+                suspended: {
+                  at: new Date().toISOString(),
+                  reason: suspendReason.trim(),
+                  by: user?.namespace ?? null,
+                },
+              }
+            : entry
+        )
+      )
+      setSuspendTarget(null)
+      setSuspendReason("")
+      toast.success(`@${target.namespace} is suspended.`)
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setSuspendPending(false)
+    }
+  }
+
+  async function restore(target: User) {
+    setPending(target.namespace)
+    try {
+      await th.admin.restoreUser(target.namespace)
+      accounts.setItems(
+        accounts.items.map((entry) =>
+          entry.namespace === target.namespace
+            ? { ...entry, suspended: null }
+            : entry
+        )
+      )
+      toast.success(`@${target.namespace} can sign in again.`)
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
@@ -152,6 +215,9 @@ export function UsersTab() {
                             (you)
                           </span>
                         ) : null}
+                        {account.suspended ? (
+                          <Badge variant="destructive">suspended</Badge>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">
                         {account.bio || "No bio yet."}
@@ -162,6 +228,26 @@ export function UsersTab() {
                   <span className="hidden text-2xs text-muted-foreground md:inline">
                     Joined {formatDate(account.createdAt)}
                   </span>
+
+                  {!isOrganization &&
+                  (account.suspended || (!isAdmin && !isSelf)) ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        if (account.suspended) {
+                          void restore(account)
+                        } else {
+                          setSuspendReason("")
+                          setSuspendTarget(account)
+                        }
+                      }}
+                    >
+                      <UserXIcon />
+                      {account.suspended ? "Restore" : "Suspend"}
+                    </Button>
+                  ) : null}
 
                   <DropdownMenu>
                     <DropdownMenuTrigger
@@ -210,6 +296,24 @@ export function UsersTab() {
                             )}
                             {isAdmin ? "Remove admin" : "Make admin"}
                           </DropdownMenuItem>
+                          {account.suspended ? (
+                            <DropdownMenuItem
+                              disabled={busy}
+                              onClick={() => void restore(account)}
+                            >
+                              <UserXIcon /> Restore account
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              disabled={isSelf || isAdmin || busy}
+                              onClick={() => {
+                                setSuspendReason("")
+                                setSuspendTarget(account)
+                              }}
+                            >
+                              <UserXIcon /> Suspend account
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem
                             variant="destructive"
                             disabled={isSelf || busy}
@@ -245,6 +349,45 @@ export function UsersTab() {
         open={storageTarget !== null}
         onOpenChange={(open) => !open && setStorageTarget(null)}
       />
+
+      <Dialog
+        open={suspendTarget !== null}
+        onOpenChange={(open) => !open && setSuspendTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Suspend @{suspendTarget?.namespace}?</DialogTitle>
+            <DialogDescription>
+              The account cannot sign in and its sessions and tokens are
+              revoked. Its published extensions stay up until you hold them.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (suspendTarget) void suspend(suspendTarget)
+            }}
+            className="flex flex-col gap-3"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="suspend-reason">Reason</Label>
+              <Textarea
+                id="suspend-reason"
+                value={suspendReason}
+                onChange={(event) => setSuspendReason(event.target.value)}
+                rows={3}
+                placeholder="Shown to the account in a notification"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={suspendPending}>
+                {suspendPending ? "Saving…" : "Suspend account"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={deleteTarget !== null}

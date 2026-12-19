@@ -10,12 +10,18 @@ export function UserAvatar({
 }: {
   name: string
   src?: string | null
-  size?: "sm" | "default" | "lg"
+  size?: "sm" | "default" | "lg" | "xl"
   className?: string
 }) {
   const resolved = assetUrl(src)
   const textSize =
-    size === "lg" ? "text-xl" : size === "sm" ? "text-3xs" : undefined
+    size === "xl"
+      ? "text-2xl"
+      : size === "lg"
+        ? "text-xl"
+        : size === "sm"
+          ? "text-3xs"
+          : undefined
 
   return (
     <Avatar size={size} className={className}>

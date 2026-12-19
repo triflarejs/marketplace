@@ -106,6 +106,10 @@ const NOTIFICATION_LABELS: Record<string, string> = {
   "token.revoked": "Token revoked",
   "account.role.changed": "Account access changed",
   "driver.test": "Driver test",
+  "extension.release": "New release",
+  "extension.deprecated": "Deprecated",
+  "extension.yanked": "Yanked release",
+  "extension.advisory": "Security advisory",
   announcement: "Announcement",
 }
 

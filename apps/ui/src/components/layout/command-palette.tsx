@@ -11,39 +11,41 @@ import {
   LayoutDashboardIcon,
   LockIcon,
   ScaleIcon,
-  SearchIcon,
   SettingsIcon,
   ShieldIcon,
   UploadIcon,
   UsersIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 
 import type { ExtensionSummary } from "@/lib/api"
 
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { ExtensionIcon } from "@/components/extensions/extension-icon"
 import { useAuth } from "@/context/auth"
 import { extend } from "@/lib/product"
 import { th } from "@/lib/registry"
-import { cn } from "@/lib/utils"
 
-interface PaletteItem {
+interface PaletteCommand {
   id: string
   label: string
-  hint?: string
   to: string
-  icon?: LucideIcon
-}
-
-interface Command extends PaletteItem {
   icon: LucideIcon
   keywords: string
   requires?: "user" | "admin"
 }
 
-const COMMANDS: Command[] = [
+const COMMANDS: PaletteCommand[] = [
   {
     id: "explore",
     label: "Browse extensions",
@@ -151,15 +153,12 @@ export function CommandPalette() {
   const { user, isAdmin } = useAuth()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
-  const [active, setActive] = useState(0)
   const [found, setFound] = useState<{
     query: string
     items: ExtensionSummary[]
   }>({ query: "", items: [] })
-  const list = useRef<HTMLDivElement | null>(null)
 
-  const query = text.trim().toLowerCase()
-
+  const query = text.trim()
   const commands = useMemo(
     () =>
       COMMANDS.filter((command) => {
@@ -169,34 +168,14 @@ export function CommandPalette() {
         if (command.requires === "admin" && !isAdmin) {
           return false
         }
-        return `${command.label} ${command.keywords}`
-          .toLowerCase()
-          .includes(query)
+        return true
       }),
-    [query, user, isAdmin]
+    [user, isAdmin]
   )
-
   const extensions = useMemo(
-    () => (found.query === text.trim() ? found.items : []),
-    [found, text]
+    () => (found.query === query ? found.items : []),
+    [found, query]
   )
-
-  const items: PaletteItem[] = useMemo(
-    () => [
-      ...commands,
-      ...extensions.map((extension) => ({
-        id: `extension-${extension.namespace}/${extension.id}`,
-        label: extension.name,
-        hint: `@${extension.namespace}/${extension.id}`,
-        to: `/@${extension.namespace}/${extension.id}`,
-      })),
-    ],
-    [commands, extensions]
-  )
-
-  // Keep the highlight inside the list as results shrink.
-  const index = Math.min(active, Math.max(items.length - 1, 0))
-  const current = items[index]
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -208,7 +187,6 @@ export function CommandPalette() {
       }
       event.preventDefault()
       setText("")
-      setActive(0)
       setFound({ query: "", items: [] })
       setOpen(true)
     }
@@ -218,16 +196,15 @@ export function CommandPalette() {
   }, [])
 
   useEffect(() => {
-    const value = text.trim()
-    if (!open || !value) {
+    if (!open || !query) {
       return
     }
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       th.extensions
-        .search(value, { limit: 5, signal: controller.signal })
-        .then((page) => setFound({ query: value, items: page.data }))
+        .search(query, { limit: 5, signal: controller.signal })
+        .then((page) => setFound({ query, items: page.data }))
         .catch(() => {
           // A failed lookup just leaves the page commands alone.
         })
@@ -237,137 +214,94 @@ export function CommandPalette() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, text])
-
-  useEffect(() => {
-    const node = list.current?.querySelector(`[data-index="${index}"]`)
-    node?.scrollIntoView({ block: "nearest" })
-  }, [index])
+  }, [open, query])
 
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next) {
       setText("")
-      setActive(0)
+      setFound({ query: "", items: [] })
     }
   }
 
-  function choose(item: PaletteItem | undefined) {
-    if (!item) {
-      return
-    }
+  function choose(to: string) {
     changeOpen(false)
-    void navigate(item.to)
-  }
-
-  function onInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault()
-      const step = event.key === "ArrowDown" ? 1 : -1
-      setActive((value) =>
-        Math.min(Math.max(value + step, 0), Math.max(items.length - 1, 0))
-      )
-      return
-    }
-    if (event.key === "Enter") {
-      event.preventDefault()
-      choose(current)
-      return
-    }
-    if (event.key === "Escape") {
-      event.preventDefault()
-      changeOpen(false)
-    }
+    void navigate(to)
   }
 
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent
-        showCloseButton={false}
-        className="top-[12%] translate-y-0 gap-0 p-0 sm:max-w-lg"
+    <CommandDialog
+      open={open}
+      onOpenChange={changeOpen}
+      title="Search and jump"
+      description="Search pages and extensions"
+      className="sm:max-w-lg"
+    >
+      <Command
+        loop
+        label="Search pages and extensions"
+        className="rounded-xl! bg-transparent p-0"
       >
-        <DialogTitle className="sr-only">Search and jump</DialogTitle>
-
-        <div className="relative border-b">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="command-palette-results"
-            aria-activedescendant={
-              current ? `command-palette-${current.id}` : undefined
-            }
-            aria-autocomplete="list"
-            aria-label="Search pages and extensions"
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value)
-              setActive(0)
-            }}
-            onKeyDown={onInputKeyDown}
-            placeholder="Search pages and extensions…"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-12 w-full bg-transparent pr-10 pl-9 text-sm outline-none placeholder:text-muted-foreground"
-          />
-          <kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded border bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
-            esc
-          </kbd>
-        </div>
-
-        <div
-          ref={list}
-          id="command-palette-results"
-          role="listbox"
-          aria-label="Results"
-          className="max-h-80 overflow-y-auto overscroll-contain p-1"
-        >
-          {items.length === 0 ? (
-            <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-              Nothing matches “{text.trim()}”.
-            </p>
-          ) : (
-            <>
-              {commands.length > 0 ? (
-                <Group label="Pages">
-                  {commands.map((command, position) => (
-                    <Option
-                      key={command.id}
-                      item={command}
-                      index={position}
-                      active={position === index}
-                      onHover={setActive}
-                      onSelect={choose}
-                    />
-                  ))}
-                </Group>
-              ) : null}
-              {extensions.length > 0 ? (
-                <Group label="Extensions">
-                  {extensions.map((extension, position) => {
-                    const itemIndex = commands.length + position
-                    return (
-                      <Option
-                        key={`${extension.namespace}/${extension.id}`}
-                        item={{
-                          id: `extension-${extension.namespace}/${extension.id}`,
-                          label: extension.name,
-                          hint: `@${extension.namespace}/${extension.id}`,
-                          to: `/@${extension.namespace}/${extension.id}`,
-                        }}
-                        index={itemIndex}
-                        active={itemIndex === index}
-                        onHover={setActive}
-                        onSelect={choose}
-                      />
-                    )
-                  })}
-                </Group>
-              ) : null}
-            </>
-          )}
-        </div>
-
+        <CommandInput
+          value={text}
+          onValueChange={setText}
+          aria-label="Search pages and extensions"
+          placeholder="Search pages and extensions…"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          className="h-11! text-sm!"
+        />
+        <CommandList className="max-h-80 p-1">
+          <CommandEmpty>
+            {query ? `Nothing matches “${query}”.` : "Type to search."}
+          </CommandEmpty>
+          {commands.length > 0 ? (
+            <CommandGroup heading="Pages">
+              {commands.map((command) => {
+                const Icon = command.icon
+                return (
+                  <CommandItem
+                    key={command.id}
+                    value={command.label}
+                    keywords={command.keywords.split(" ")}
+                    onSelect={() => choose(command.to)}
+                  >
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {command.label}
+                    </span>
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          ) : null}
+          {extensions.length > 0 ? (
+            <CommandGroup heading="Extensions">
+              {extensions.map((extension) => (
+                <CommandItem
+                  key={`${extension.namespace}/${extension.id}`}
+                  value={`${extension.name} @${extension.namespace}/${extension.id}`}
+                  onSelect={() =>
+                    choose(`/@${extension.namespace}/${extension.id}`)
+                  }
+                >
+                  <ExtensionIcon
+                    name={extension.name}
+                    color1={extension.color1}
+                    size="xs"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {extension.name}
+                  </span>
+                  <span className="max-w-[55%] min-w-0 truncate font-mono text-2xs text-muted-foreground">
+                    @{extension.namespace}/{extension.id}
+                  </span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+        </CommandList>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-2xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <ArrowUpIcon className="size-3" />
@@ -378,74 +312,9 @@ export function CommandPalette() {
             <CornerDownLeftIcon className="size-3" />
             open
           </span>
-          <span className="ml-auto">
-            {query
-              ? `${items.length} result${items.length === 1 ? "" : "s"}`
-              : "Ctrl K"}
-          </span>
+          <span className="ml-auto">Ctrl K</span>
         </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function Group({
-  label,
-  children,
-}: {
-  label: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className="pb-1">
-      <p className="px-2 pt-2 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-        {label}
-      </p>
-      {children}
-    </div>
-  )
-}
-
-function Option({
-  item,
-  index,
-  active,
-  onHover,
-  onSelect,
-}: {
-  item: PaletteItem
-  index: number
-  active: boolean
-  onHover: (index: number) => void
-  onSelect: (item: PaletteItem) => void
-}) {
-  const Icon = item.icon
-
-  return (
-    <button
-      type="button"
-      role="option"
-      id={`command-palette-${item.id}`}
-      aria-selected={active}
-      data-index={index}
-      onMouseMove={() => onHover(index)}
-      onClick={() => onSelect(item)}
-      className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm",
-        active && "bg-muted"
-      )}
-    >
-      {Icon ? (
-        <Icon className="size-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-      )}
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
-      {item.hint ? (
-        <span className="max-w-[55%] min-w-0 truncate font-mono text-2xs text-muted-foreground">
-          {item.hint}
-        </span>
-      ) : null}
-    </button>
+      </Command>
+    </CommandDialog>
   )
 }

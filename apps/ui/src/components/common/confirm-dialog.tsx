@@ -1,14 +1,15 @@
 import { useState } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
@@ -35,8 +36,8 @@ export function ConfirmDialog({
   onConfirm: () => void
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
         <ConfirmBody
           title={title}
           description={description}
@@ -44,11 +45,10 @@ export function ConfirmDialog({
           destructive={destructive}
           pending={pending}
           confirmPhrase={confirmPhrase}
-          onCancel={() => onOpenChange(false)}
           onConfirm={onConfirm}
         />
-      </DialogContent>
-    </Dialog>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -61,7 +61,6 @@ function ConfirmBody({
   destructive,
   pending,
   confirmPhrase,
-  onCancel,
   onConfirm,
 }: {
   title: string
@@ -70,7 +69,6 @@ function ConfirmBody({
   destructive: boolean
   pending: boolean
   confirmPhrase?: string
-  onCancel: () => void
   onConfirm: () => void
 }) {
   const [typed, setTyped] = useState("")
@@ -78,10 +76,10 @@ function ConfirmBody({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{description}</AlertDialogDescription>
+      </AlertDialogHeader>
 
       {confirmPhrase ? (
         <div className="flex flex-col gap-1.5">
@@ -103,18 +101,16 @@ function ConfirmBody({
         </div>
       ) : null}
 
-      <DialogFooter>
-        <Button variant="outline" onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
-        <Button
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+        <AlertDialogAction
           variant={destructive ? "destructive" : "default"}
           onClick={onConfirm}
           disabled={pending || !matched}
         >
           {pending ? "Working…" : confirmLabel}
-        </Button>
-      </DialogFooter>
+        </AlertDialogAction>
+      </AlertDialogFooter>
     </>
   )
 }

@@ -99,7 +99,10 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
     if (typeof password !== 'string') {
       errors.push({ field: 'password', message: 'Password is required.' });
     } else if (password.length < 8) {
-      errors.push({ field: 'password', message: 'Password must be at least 8 characters.' });
+      errors.push({
+        field: 'password',
+        message: 'Password must be at least 8 characters.',
+      });
     }
     if (displayName !== undefined && typeof displayName !== 'string') {
       errors.push({ field: 'displayName', message: 'Must be a string.' });
@@ -162,7 +165,17 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
     // caller may act on it, so this is the role alone and not `isAdmin`.
     const seesFullProfile = req.auth?.user.Role === 'admin';
     if ((isOwner || seesFullProfile) && row.Kind !== 'organization') {
-      return userToObject(row, config);
+      const out: any = userToObject(row, config);
+      if (seesFullProfile) {
+        out.suspended = row.SuspendedAt
+          ? {
+              at: row.SuspendedAt.toISOString(),
+              reason: row.SuspensionReason ?? '',
+              by: row.SuspendedByNamespace ?? null,
+            }
+          : null;
+      }
+      return out;
     }
     // An organization has no role and accepts no terms; whoever runs it is named
     // on its owner list.
@@ -201,12 +214,29 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
 
   router.get('/:namespace', async (req, res) => {
     if (!isValidNamespace(req.params.namespace)) throw notFound();
-    const user = await db.Users.findUnique({ where: { Namespace: req.params.namespace } });
+    const user = await db.Users.findUnique({
+      where: { Namespace: req.params.namespace },
+    });
     if (!user) throw notFound();
+    const out = serializePublicUser(user, req);
+    out.followers = await db.Follows.count({ where: { TargetKind: 'user', TargetId: user.Id } });
+    if (req.auth) {
+      const follow = await db.Follows.findUnique({
+        where: {
+          UserId_TargetKind_TargetId: {
+            UserId: req.auth.user.Id,
+            TargetKind: 'user',
+            TargetId: user.Id,
+          },
+        },
+        select: { Id: true },
+      });
+      out.viewer = { following: Boolean(follow) };
+    }
     // The revision, not the bytes: the same document serializes differently for
     // its owner than for a passer-by, and both are editing it through the same
     // If-Match.
-    res.set('ETag', userEtag(user)).json(serializePublicUser(user, req));
+    res.set('ETag', userEtag(user)).json(out);
   });
 
   // A first release has no published address to list it under, so its publisher
@@ -318,6 +348,7 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
       bannerUrl,
       termsAcceptedVersion,
       privacyAcceptedVersion,
+      namespace: newNamespace,
     } = req.body;
     if (
       displayName === undefined &&
@@ -329,17 +360,183 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
       avatarUrl === undefined &&
       bannerUrl === undefined &&
       termsAcceptedVersion === undefined &&
-      privacyAcceptedVersion === undefined
+      privacyAcceptedVersion === undefined &&
+      newNamespace === undefined
     ) {
       throw fieldErrors([{ field: 'body', message: 'Provide at least one field to update.' }]);
     }
 
+    if (newNamespace !== undefined) {
+      const combined =
+        displayName !== undefined ||
+        password !== undefined ||
+        role !== undefined ||
+        bio !== undefined ||
+        website !== undefined ||
+        github !== undefined ||
+        avatarUrl !== undefined ||
+        bannerUrl !== undefined ||
+        termsAcceptedVersion !== undefined ||
+        privacyAcceptedVersion !== undefined;
+      if (combined) {
+        throw fieldErrors([
+          {
+            field: 'namespace',
+            message: 'Change the username in its own request.',
+          },
+        ]);
+      }
+      if (Number(req.auth.user.Id) !== Number(target.Id)) {
+        throw forbidden('You can only change your own username.');
+      }
+      if (typeof newNamespace !== 'string' || !isValidNamespace(newNamespace)) {
+        throw fieldErrors([
+          {
+            field: 'namespace',
+            message: 'Must be lowercase letters, digits and hyphens; no leading/trailing hyphen.',
+          },
+        ]);
+      }
+      if (newNamespace === target.Namespace) {
+        throw fieldErrors([{ field: 'namespace', message: 'That is already your username.' }]);
+      }
+      const taken = await db.Users.findUnique({
+        where: { Namespace: newNamespace },
+        select: { Id: true },
+      });
+      if (taken) throw conflict('That namespace is already taken.');
+
+      const oldNamespace = target.Namespace;
+      let updated;
+      try {
+        updated = await db.$transaction(async (tx) => {
+          const now = new Date();
+          // The account moves to the new username with an empty profile and no
+          // quota use. Its former profile and namespace data stay behind under
+          // the old username, which becomes an organization the account owns.
+          await tx.Users.update({
+            where: { Id: target.Id },
+            data: {
+              Namespace: newNamespace,
+              DisplayName: newNamespace,
+              Bio: '',
+              Website: null,
+              Github: null,
+              AvatarUrl: null,
+              BannerUrl: null,
+              AvatarBlobDigest: null,
+              AvatarContentType: null,
+              AvatarBytes: null,
+              BannerBlobDigest: null,
+              BannerContentType: null,
+              BannerBytes: null,
+              BlobBytes: 0n,
+              MaxBlobBytes: null,
+              HasPublished: false,
+              UpdatedAt: now,
+            },
+          });
+          const org = await tx.Users.create({
+            data: {
+              Namespace: oldNamespace,
+              DisplayName: target.DisplayName || oldNamespace,
+              Kind: 'organization',
+              Bio: target.Bio ?? '',
+              Website: target.Website,
+              Github: target.Github,
+              AvatarUrl: target.AvatarUrl,
+              BannerUrl: target.BannerUrl,
+              AvatarBlobDigest: target.AvatarBlobDigest,
+              AvatarContentType: target.AvatarContentType,
+              AvatarBytes: target.AvatarBytes,
+              BannerBlobDigest: target.BannerBlobDigest,
+              BannerContentType: target.BannerContentType,
+              BannerBytes: target.BannerBytes,
+              BlobBytes: target.BlobBytes ?? 0n,
+              MaxBlobBytes: target.MaxBlobBytes,
+              HasPublished: target.HasPublished,
+              VerifiedAt: target.VerifiedAt,
+              VerifiedByNamespace: target.VerifiedByNamespace,
+              CreatedAt: target.CreatedAt,
+            },
+          });
+          await tx.OrganizationOwners.create({
+            data: { OrgId: org.Id, UserId: target.Id, AddedBy: target.Id },
+          });
+          await tx.Extensions.updateMany({
+            where: { Namespace: oldNamespace },
+            data: { NamespaceId: org.Id },
+          });
+          // Collections belong to the namespace profile, so they stay with the
+          // organization that keeps the old namespace.
+          await tx.Collections.updateMany({
+            where: { OwnerId: target.Id },
+            data: { OwnerId: org.Id },
+          });
+          await tx.Versions.updateMany({
+            where: { Namespace: oldNamespace, OwnerId: target.Id },
+            data: { OwnerId: org.Id },
+          });
+          await tx.DistTags.updateMany({
+            where: { Namespace: oldNamespace, OwnerId: target.Id },
+            data: { OwnerId: org.Id },
+          });
+          await tx.ExtensionOwners.updateMany({
+            where: { Namespace: oldNamespace, OwnerId: target.Id },
+            data: { OwnerId: org.Id },
+          });
+          await tx.ExtensionOwnerInvites.updateMany({
+            where: { Namespace: oldNamespace, OwnerId: target.Id },
+            data: { OwnerId: org.Id },
+          });
+          // A report about the account follows the account to its new name;
+          // reports about extensions keep the address the extension still has.
+          await tx.Reports.updateMany({
+            where: { TargetType: 'user', TargetAccountId: target.Id },
+            data: { TargetNamespace: newNamespace, UpdatedAt: now },
+          });
+          await tx.Reports.updateMany({
+            where: { ReporterId: target.Id },
+            data: { ReporterNamespace: newNamespace },
+          });
+          await tx.Reports.updateMany({
+            where: { ReviewedBy: target.Id },
+            data: { ReviewedByNamespace: newNamespace },
+          });
+          await audit(
+            tx,
+            req.auth.user,
+            'account.rename',
+            { namespace: newNamespace },
+            {
+              from: oldNamespace,
+              to: newNamespace,
+              organization: oldNamespace,
+            },
+          );
+          return tx.Users.findUnique({ where: { Id: target.Id } });
+        });
+      } catch (error) {
+        if (uniqueViolation(error)) throw conflict('That namespace is already taken.');
+        throw error;
+      }
+      if (!updated) throw notFound();
+      res.set('ETag', userEtag(updated)).json(userToObject(updated, config));
+      return;
+    }
+
     const errors = profileFieldErrors(req.body);
     if (password !== undefined && (typeof password !== 'string' || password.length < 8)) {
-      errors.push({ field: 'password', message: 'Password must be at least 8 characters.' });
+      errors.push({
+        field: 'password',
+        message: 'Password must be at least 8 characters.',
+      });
     }
     if (role !== undefined && role !== 'admin' && role !== 'normal') {
-      errors.push({ field: 'role', message: 'Role must be "admin" or "normal".' });
+      errors.push({
+        field: 'role',
+        message: 'Role must be "admin" or "normal".',
+      });
     }
     // Consent is a statement about the caller's own account. An admin may
     // change another account's role or password, but cannot accept a legal
@@ -413,7 +610,9 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
       await tx.Users.update({ where: { Id: target.Id }, data: patch });
       if (password !== undefined) {
         await tx.Sessions.deleteMany({ where: { UserId: target.Id } });
-        await tx.AutomationTokens.deleteMany({ where: { UserId: target.Id } });
+        await tx.AutomationTokens.deleteMany({
+          where: { UserId: target.Id },
+        });
         if (Number(req.auth.user.Id) !== Number(target.Id)) {
           await notifyUser(
             tx,
@@ -524,6 +723,20 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
       await tx.AuditLog.updateMany({
         where: { TargetNamespace: target.Namespace },
         data: { TargetNamespace: null },
+      });
+      const extensionRows = await tx.Extensions.findMany({
+        where: { Namespace: target.Namespace },
+        select: { Id: true },
+      });
+      await tx.Follows.deleteMany({
+        where: {
+          OR: [
+            { TargetKind: 'user', TargetId: target.Id },
+            ...(extensionRows.length > 0
+              ? [{ TargetKind: 'extension', TargetId: { in: extensionRows.map((row) => row.Id) } }]
+              : []),
+          ],
+        },
       });
       await tx.Users.delete({ where: { Id: target.Id } });
       // After the owner cascade, keep identities that co-owners' versions
@@ -645,7 +858,10 @@ export function makeUsersRouter({ db, config, termsGate, rateLimiter, resolveTar
     accountWebhookChain,
     async (req, res) => {
       const target = await loadUserForWrite(db, req);
-      await webhookDeliveries.list(req, res, { namespace: target.Namespace, extensionId: null });
+      await webhookDeliveries.list(req, res, {
+        namespace: target.Namespace,
+        extensionId: null,
+      });
     },
   );
 

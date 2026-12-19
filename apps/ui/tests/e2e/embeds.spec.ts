@@ -71,6 +71,9 @@ test("the embeds page previews each card and copies its snippet", async ({
 
 test("the footer leads to the embeds page", async ({ page }) => {
   await visit(page, "/")
-  await page.getByRole("link", { name: "Embeds" }).click()
+  await page
+    .getByRole("navigation", { name: "Footer" })
+    .getByRole("link", { name: "Embeds" })
+    .click()
   await expect(page).toHaveURL(/\/embeds$/)
 })

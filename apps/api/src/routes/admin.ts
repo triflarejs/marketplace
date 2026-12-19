@@ -1,10 +1,27 @@
 import { Router } from 'express';
 import { Prisma } from '../../prisma/generated/client/index.js';
 import { requireAdmin } from '../auth.ts';
-import { fieldErrors, notFound } from '../errors.ts';
+import { conflict, fieldErrors, forbidden, notFound } from '../errors.ts';
 import { legalDocumentToObject, reportToObject } from '../serialize.ts';
-import { notifyUsersMatching, termsBumpedMessage } from '../notify.ts';
+import {
+  advisoryFollowerMessage,
+  notifyFollowers,
+  notifyUser,
+  notifyUsersMatching,
+  termsBumpedMessage,
+  yankedFollowerMessage,
+} from '../notify.ts';
 import { audit, auditRowToObject } from '../audit.ts';
+import {
+  MODERATION_REASON_MAX,
+  heldMessage,
+  notifyExtensionOwners,
+  releasedMessage,
+  restoredMessage,
+  suspendedMessage,
+} from '../moderation.ts';
+import { isValidExtensionId, isValidNamespace } from '../util.ts';
+import { makeWebhooks } from '../webhooks.ts';
 import {
   applyServerConfig,
   configStorage,
@@ -24,8 +41,33 @@ import {
 const BROADCAST_MAX_LENGTH = 280;
 import { requireObjectBody } from './shared.ts';
 
-export function makeAdminRouter({ db, config, termsGate, storageProbe = {}, drivers }: any) {
+export function makeAdminRouter({
+  db,
+  config,
+  termsGate,
+  storageProbe = {},
+  drivers,
+  resolveTarget,
+}: any) {
   const router = Router();
+  const webhooks = makeWebhooks({ db, resolveTarget });
+
+  function moderationReason(body, field = 'reason') {
+    const reason = body?.[field];
+    if (
+      typeof reason !== 'string' ||
+      reason.trim().length === 0 ||
+      reason.length > MODERATION_REASON_MAX
+    ) {
+      throw fieldErrors([
+        {
+          field,
+          message: `Must be a non-empty string of at most ${MODERATION_REASON_MAX} characters.`,
+        },
+      ]);
+    }
+    return reason.trim();
+  }
 
   router.get('/admin/metrics', requireAdmin, async (req, res) => {
     res
@@ -328,6 +370,357 @@ export function makeAdminRouter({ db, config, termsGate, storageProbe = {}, driv
         keyOf: (row) => ({ i: Number(row.Id) }),
       }),
     );
+  });
+
+  // Moderation overview: every extension currently on hold and every suspended
+  // account. A held row whose expiry has passed is already invisible to the
+  // public and is left for the maintenance sweep to clear.
+  router.get('/admin/moderation', requireAdmin, async (req, res) => {
+    const held = await db.$queryRaw`
+      SELECT e."Namespace" AS namespace, e."ExtensionId" AS id,
+        COALESCE(v."Name", e."ExtensionId") AS name,
+        e."HoldReason" AS reason, e."HeldAt" AS held_at,
+        e."HeldByNamespace" AS held_by, e."HoldUntil" AS until
+      FROM "Extensions" e
+      LEFT JOIN LATERAL (
+        SELECT "Name" FROM "Versions"
+        WHERE "Namespace" = e."Namespace" AND "ExtensionId" = e."ExtensionId"
+        ORDER BY "PublishedAt" DESC NULLS LAST, "Id" DESC
+        LIMIT 1
+      ) v ON true
+      WHERE e."HeldAt" IS NOT NULL AND (e."HoldUntil" IS NULL OR e."HoldUntil" > now())
+      ORDER BY e."HeldAt" DESC
+      LIMIT 100
+    `;
+    const suspended = await db.$queryRaw`
+      SELECT "Namespace" AS namespace, "DisplayName" AS display_name,
+        "SuspensionReason" AS reason, "SuspendedAt" AS suspended_at,
+        "SuspendedByNamespace" AS suspended_by
+      FROM "Users"
+      WHERE "SuspendedAt" IS NOT NULL AND "Kind" <> 'organization'
+      ORDER BY "SuspendedAt" DESC
+      LIMIT 100
+    `;
+    res.json({
+      held: held.map((row) => ({
+        namespace: row.namespace,
+        id: row.id,
+        name: row.name,
+        reason: row.reason,
+        heldAt: row.held_at.toISOString(),
+        heldBy: row.held_by ?? null,
+        until: row.until ? row.until.toISOString() : null,
+      })),
+      suspended: suspended.map((row) => ({
+        namespace: row.namespace,
+        displayName: row.display_name,
+        reason: row.reason,
+        suspendedAt: row.suspended_at.toISOString(),
+        suspendedBy: row.suspended_by ?? null,
+      })),
+    });
+  });
+
+  router.post('/admin/extensions/:namespace/:id/hold', requireAdmin, async (req, res) => {
+    requireObjectBody(req);
+    const { namespace, id } = req.params;
+    if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
+    const reason = moderationReason(req.body);
+    let until: Date | null = null;
+    if (req.body.until !== undefined && req.body.until !== null) {
+      if (typeof req.body.until !== 'string') {
+        throw fieldErrors([{ field: 'until', message: 'Must be an ISO date string, or null.' }]);
+      }
+      const parsed = new Date(req.body.until);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        throw fieldErrors([{ field: 'until', message: 'Must be a date in the future.' }]);
+      }
+      until = parsed;
+    }
+    const existing = await db.Extensions.findUnique({
+      where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+    });
+    if (!existing) throw notFound('No such extension.');
+    const heldAt = new Date();
+    const updated = await db.$transaction(async (tx) => {
+      const row = await tx.Extensions.update({
+        where: { Id: existing.Id },
+        data: {
+          HoldReason: reason,
+          HeldAt: heldAt,
+          HeldBy: req.auth.user.Id,
+          HeldByNamespace: req.auth.user.Namespace,
+          HoldUntil: until,
+        },
+      });
+      await audit(
+        tx,
+        req.auth.user,
+        'extension.hold',
+        { namespace, id },
+        { reason, until: until ? until.toISOString() : null },
+      );
+      await notifyExtensionOwners(
+        tx,
+        namespace,
+        id,
+        'extension.held',
+        heldMessage(namespace, id, reason, until),
+        { namespace, id, reason, until: until ? until.toISOString() : null },
+      );
+      return row;
+    });
+    res.json({
+      namespace,
+      id,
+      held: true,
+      reason: updated.HoldReason,
+      heldAt: updated.HeldAt.toISOString(),
+      heldBy: updated.HeldByNamespace,
+      until: updated.HoldUntil ? updated.HoldUntil.toISOString() : null,
+    });
+  });
+
+  router.delete('/admin/extensions/:namespace/:id/hold', requireAdmin, async (req, res) => {
+    const { namespace, id } = req.params;
+    if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
+    const existing = await db.Extensions.findUnique({
+      where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+    });
+    if (!existing) throw notFound('No such extension.');
+    await db.$transaction(async (tx) => {
+      await tx.Extensions.update({
+        where: { Id: existing.Id },
+        data: {
+          HoldReason: null,
+          HeldAt: null,
+          HeldBy: null,
+          HeldByNamespace: null,
+          HoldUntil: null,
+        },
+      });
+      await audit(tx, req.auth.user, 'extension.release', { namespace, id }, { expired: false });
+      await notifyExtensionOwners(
+        tx,
+        namespace,
+        id,
+        'extension.released',
+        releasedMessage(namespace, id),
+        { namespace, id },
+      );
+    });
+    res.json({ namespace, id, held: false });
+  });
+
+  // A release-level takedown. The row moves to yanked, which is the registry's
+  // existing "withdrawn release" state, and the owner is told why.
+  router.post(
+    '/admin/extensions/:namespace/:id/versions/:version/yank',
+    requireAdmin,
+    async (req, res) => {
+      requireObjectBody(req);
+      const { namespace, id, version } = req.params;
+      if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
+      const reason = moderationReason(req.body);
+      const row = await db.Versions.findFirst({
+        where: { Namespace: namespace, ExtensionId: id, Version: version },
+      });
+      if (!row || (row.Status !== 'published' && row.Status !== 'deprecated')) {
+        throw notFound('No published or deprecated version matches that address.');
+      }
+      const updated = await db.$transaction(async (tx) => {
+        const result = await tx.Versions.update({
+          where: { Id: row.Id },
+          data: { Status: 'yanked' },
+        });
+        await audit(
+          tx,
+          req.auth.user,
+          'version.yank',
+          { namespace, id, version },
+          { reason, admin: true },
+        );
+        await notifyExtensionOwners(
+          tx,
+          namespace,
+          id,
+          'version.yanked',
+          `${id}@${version} was withdrawn by a registry moderator: ${reason}`,
+          { namespace, id, version, reason },
+        );
+        await notifyFollowers(tx, {
+          namespace,
+          id,
+          kind: 'extension.yanked',
+          message: yankedFollowerMessage(namespace, id, version),
+          payload: { namespace, id, version, reason },
+          actorId: req.auth.user.Id,
+        });
+        return result;
+      });
+      void webhooks.scheduleFor(namespace, id, 'version.yanked', {
+        version,
+        occurredAt: new Date().toISOString(),
+        actor: req.auth.user.Namespace,
+      });
+      res.json({ namespace, id, version: updated.Version, status: updated.Status });
+    },
+  );
+
+  router.post('/admin/extensions/:namespace/:id/advisory', requireAdmin, async (req, res) => {
+    requireObjectBody(req);
+    const { namespace, id } = req.params;
+    if (!isValidNamespace(namespace) || !isValidExtensionId(id)) throw notFound();
+    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    if (message.length === 0 || message.length > 2000) {
+      throw fieldErrors([
+        { field: 'message', message: 'Must be a non-empty string of at most 2000 characters.' },
+      ]);
+    }
+    const version = req.body.version;
+    if (version !== undefined && (typeof version !== 'string' || version.length === 0)) {
+      throw fieldErrors([{ field: 'version', message: 'Must be a version string.' }]);
+    }
+    const existing = await db.Extensions.findUnique({
+      where: { Namespace_ExtensionId: { Namespace: namespace, ExtensionId: id } },
+      select: { Id: true },
+    });
+    if (!existing) throw notFound('No such extension.');
+    if (typeof version === 'string') {
+      const found = await db.Versions.findFirst({
+        where: { Namespace: namespace, ExtensionId: id, Version: version },
+        select: { Id: true },
+      });
+      if (!found) throw notFound('No such version.');
+    }
+    const notified = await db.$transaction(async (tx) => {
+      const count = await notifyFollowers(tx, {
+        namespace,
+        id,
+        kind: 'extension.advisory',
+        message: advisoryFollowerMessage(namespace, id, message),
+        payload: {
+          namespace,
+          id,
+          ...(typeof version === 'string' ? { version } : {}),
+          advisory: message,
+        },
+        actorId: req.auth.user.Id,
+      });
+      await audit(
+        tx,
+        req.auth.user,
+        'extension.advisory',
+        { namespace, id },
+        { message, version: typeof version === 'string' ? version : null, notified: count },
+      );
+      return count;
+    });
+    res.json({
+      namespace,
+      id,
+      version: typeof version === 'string' ? version : null,
+      notified,
+    });
+  });
+
+  router.post('/admin/users/:namespace/suspend', requireAdmin, async (req, res) => {
+    requireObjectBody(req);
+    const { namespace } = req.params;
+    if (!isValidNamespace(namespace)) throw notFound();
+    const reason = moderationReason(req.body);
+    const target = await db.Users.findUnique({ where: { Namespace: namespace } });
+    if (!target || target.Kind === 'organization') throw notFound('No such account.');
+    if (Number(target.Id) === Number(req.auth.user.Id)) {
+      throw forbidden('You cannot suspend your own account.');
+    }
+    if (target.Role === 'admin') {
+      throw conflict('Remove the admin role from this account before suspending it.');
+    }
+    const suspendedAt = new Date();
+    await db.$transaction(async (tx) => {
+      await tx.Users.update({
+        where: { Id: target.Id },
+        data: {
+          SuspendedAt: suspendedAt,
+          SuspensionReason: reason,
+          SuspendedByNamespace: req.auth.user.Namespace,
+        },
+      });
+      await tx.Sessions.deleteMany({ where: { UserId: target.Id } });
+      await tx.AutomationTokens.deleteMany({ where: { UserId: target.Id } });
+      await audit(tx, req.auth.user, 'user.suspend', { namespace: target.Namespace }, { reason });
+      await notifyUser(tx, target.Id, 'account.suspended', suspendedMessage(reason), {
+        reason,
+        by: req.auth.user.Namespace,
+      });
+    });
+    res.json({
+      namespace: target.Namespace,
+      suspended: true,
+      reason,
+      suspendedAt: suspendedAt.toISOString(),
+      suspendedBy: req.auth.user.Namespace,
+    });
+  });
+
+  router.delete('/admin/users/:namespace/suspend', requireAdmin, async (req, res) => {
+    const { namespace } = req.params;
+    if (!isValidNamespace(namespace)) throw notFound();
+    const target = await db.Users.findUnique({ where: { Namespace: namespace } });
+    if (!target || target.Kind === 'organization') throw notFound('No such account.');
+    await db.$transaction(async (tx) => {
+      await tx.Users.update({
+        where: { Id: target.Id },
+        data: { SuspendedAt: null, SuspensionReason: null, SuspendedByNamespace: null },
+      });
+      await audit(tx, req.auth.user, 'user.restore', { namespace: target.Namespace }, {});
+      await notifyUser(tx, target.Id, 'account.restored', restoredMessage(), {});
+    });
+    res.json({ namespace: target.Namespace, suspended: false });
+  });
+
+  router.post('/admin/users/:namespace/verify', requireAdmin, async (req, res) => {
+    const { namespace } = req.params;
+    if (!isValidNamespace(namespace)) throw notFound();
+    const target = await db.Users.findUnique({ where: { Namespace: namespace } });
+    if (!target) throw notFound('No such account.');
+    const verifiedAt = new Date();
+    await db.$transaction(async (tx) => {
+      await tx.Users.update({
+        where: { Id: target.Id },
+        data: { VerifiedAt: verifiedAt, VerifiedByNamespace: req.auth.user.Namespace },
+      });
+      await audit(
+        tx,
+        req.auth.user,
+        'user.verify',
+        { namespace: target.Namespace },
+        { kind: target.Kind },
+      );
+    });
+    res.json({ namespace: target.Namespace, verified: true, verifiedAt: verifiedAt.toISOString() });
+  });
+
+  router.delete('/admin/users/:namespace/verify', requireAdmin, async (req, res) => {
+    const { namespace } = req.params;
+    if (!isValidNamespace(namespace)) throw notFound();
+    const target = await db.Users.findUnique({ where: { Namespace: namespace } });
+    if (!target) throw notFound('No such account.');
+    await db.$transaction(async (tx) => {
+      await tx.Users.update({
+        where: { Id: target.Id },
+        data: { VerifiedAt: null, VerifiedByNamespace: null },
+      });
+      await audit(
+        tx,
+        req.auth.user,
+        'user.unverify',
+        { namespace: target.Namespace },
+        { kind: target.Kind },
+      );
+    });
+    res.json({ namespace: target.Namespace, verified: false });
   });
 
   return router;

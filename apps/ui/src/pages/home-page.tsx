@@ -63,13 +63,20 @@ export function HomePage() {
 
   const feed = useAsync(
     async (signal) => {
-      const [meta, stats, trending, recent] = await Promise.all([
+      const [meta, stats, trending, recent, collections] = await Promise.all([
         th.instance.meta({ signal }),
         th.instance.stats({ signal }),
         th.extensions.trending({ limit: 5, signal }),
         th.extensions.list({ sort: "recent", limit: 6, signal }),
+        th.collections.list({ featured: true, signal }),
       ])
-      return { meta, stats, trending: trending.data, recent: recent.data }
+      return {
+        meta,
+        stats,
+        trending: trending.data,
+        recent: recent.data,
+        collections: collections.data,
+      }
     },
     [],
     HOME_FEED_KEY
@@ -287,6 +294,40 @@ export function HomePage() {
           </section>
         </div>
       )}
+
+      {feed.data && feed.data.collections.length > 0 ? (
+        <section className="flex flex-col gap-3 border-t pt-8">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight">
+                Featured collections
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Curated sets of extensions that work well together.
+              </p>
+            </div>
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {feed.data.collections.map((collection) => (
+              <li key={`${collection.namespace}/${collection.slug}`}>
+                <Link
+                  to={`/@${collection.namespace}/collections/${collection.slug}`}
+                  className="flex h-full flex-col gap-1 rounded-lg border p-4 transition-colors hover:bg-muted/40"
+                >
+                  <span className="font-medium">{collection.title}</span>
+                  <span className="line-clamp-2 text-sm text-muted-foreground">
+                    {collection.description || "A collection of extensions."}
+                  </span>
+                  <span className="mt-auto pt-2 font-mono text-2xs text-muted-foreground">
+                    @{collection.namespace} · {collection.itemCount}{" "}
+                    {collection.itemCount === 1 ? "extension" : "extensions"}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid gap-6 border-t pt-8 sm:grid-cols-3">
         <div>

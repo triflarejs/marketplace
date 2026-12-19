@@ -8,7 +8,9 @@ import type {
 export interface ExtensionData {
   extension: ExtensionDetail
   tags: Record<string, string>
-  owners: Array<ExtensionOwner & { avatarUrl?: string | null }>
+  owners: Array<
+    ExtensionOwner & { avatarUrl?: string | null; verified?: boolean }
+  >
   isOrgOwner: boolean
   /**
    * The address has no published release yet, so this page was built from the
@@ -17,6 +19,8 @@ export interface ExtensionData {
    * them.
    */
   unpublished: boolean
+  /** Whether the signed-in viewer has this extension in their account's saved collection. */
+  saved: boolean
 }
 
 /**
@@ -116,7 +120,11 @@ export async function loadExtensionData(
     ownerRows.map(async (owner) => {
       try {
         const account = await api.users.get(owner.namespace, { signal })
-        return { ...owner, avatarUrl: account.avatarUrl }
+        return {
+          ...owner,
+          avatarUrl: account.avatarUrl,
+          verified: account.verified,
+        }
       } catch {
         return owner
       }
@@ -148,11 +156,27 @@ export async function loadExtensionData(
     }
   }
 
+  let saved = false
+  if (viewerNamespace) {
+    try {
+      const collection = await api.collections.get(viewerNamespace, "saved", {
+        signal,
+      })
+      saved = collection.items.some(
+        (item) =>
+          item.extension?.namespace === namespace && item.extension?.id === id
+      )
+    } catch {
+      saved = false
+    }
+  }
+
   return {
     extension,
     tags: tags ?? {},
     owners: ownersWithAvatars,
     isOrgOwner,
     unpublished,
+    saved,
   }
 }

@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { Input } from "@/components/ui/input"
 import { useAsync } from "@/hooks/use-async"
 import { formatDate, humanizeKind } from "@/lib/format"
 import { adminKeys } from "@/lib/preload"
@@ -36,18 +37,90 @@ const STATUSES: Array<{ value: ReportStatus; label: string }> = [
   { value: "dismissed", label: "Dismissed" },
 ]
 
+type FollowUp = "hold" | "release" | "yank" | "suspend" | "restore"
+
+const FOLLOW_UPS: Record<
+  "extension" | "user",
+  Array<{ value: FollowUp; label: string }>
+> = {
+  extension: [
+    { value: "hold", label: "Hold extension" },
+    { value: "release", label: "Release hold" },
+    { value: "yank", label: "Yank release" },
+  ],
+  user: [
+    { value: "suspend", label: "Suspend account" },
+    { value: "restore", label: "Restore account" },
+  ],
+}
+
 export function AdminReportsTab() {
   const [status, setStatus] = useState<ReportStatus>("open")
   const [target, setTarget] = useState<Report | null>(null)
   const [decision, setDecision] = useState<"resolved" | "dismissed">("resolved")
   const [note, setNote] = useState("")
   const [pending, setPending] = useState(false)
+  const [actionTarget, setActionTarget] = useState<Report | null>(null)
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null)
+  const [reason, setReason] = useState("")
+  const [version, setVersion] = useState("")
+  const [actionPending, setActionPending] = useState(false)
 
   const reports = useAsync(
     (signal) => th.admin.listReports({ status, limit: 30, signal }),
     [status],
     adminKeys.reports(status)
   )
+
+  function openAction(report: Report) {
+    setActionTarget(report)
+    setFollowUp(report.target.type === "user" ? "suspend" : "hold")
+    setReason("")
+    setVersion("")
+  }
+
+  async function runAction(event: React.FormEvent) {
+    event.preventDefault()
+    if (
+      !actionTarget ||
+      !followUp ||
+      (!actionTarget.target.id &&
+        followUp !== "suspend" &&
+        followUp !== "restore")
+    ) {
+      return
+    }
+    const ns = actionTarget.target.namespace
+    const id = actionTarget.target.id ?? ""
+    setActionPending(true)
+    try {
+      if (followUp === "hold") {
+        await th.admin.holdExtension(ns, id, { reason: reason.trim() })
+        toast.success(`@${ns}/${id} is on hold.`)
+      } else if (followUp === "release") {
+        await th.admin.releaseExtension(ns, id)
+        toast.success(`@${ns}/${id} is public again.`)
+      } else if (followUp === "yank") {
+        await th.admin.yankVersion(ns, id, version.trim(), {
+          reason: reason.trim(),
+        })
+        toast.success(`@${ns}/${id}@${version.trim()} was yanked.`)
+      } else if (followUp === "suspend") {
+        await th.admin.suspendUser(ns, { reason: reason.trim() })
+        toast.success(`@${ns} is suspended.`)
+      } else {
+        await th.admin.restoreUser(ns)
+        toast.success(`@${ns} can sign in again.`)
+      }
+      setActionTarget(null)
+      setFollowUp(null)
+      reports.reload()
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setActionPending(false)
+    }
+  }
 
   async function decide(event: React.FormEvent) {
     event.preventDefault()
@@ -110,9 +183,13 @@ export function AdminReportsTab() {
         <ul className="flex flex-col gap-3">
           {reports.data.data.map((report) => {
             const link =
-              report.target.type === "extension" && report.target.id
-                ? `/@${report.target.namespace}/${report.target.id}`
-                : `/@${report.target.namespace}`
+              report.target.type === "review" &&
+              report.target.namespace &&
+              report.target.id
+                ? `/@${report.target.namespace}/${report.target.id}#reviews`
+                : report.target.type === "extension" && report.target.id
+                  ? `/@${report.target.namespace}/${report.target.id}`
+                  : `/@${report.target.namespace}`
             return (
               <li
                 key={report.id}
@@ -137,6 +214,9 @@ export function AdminReportsTab() {
                       {humanizeKind(report.target.type)} by @
                       {report.target.namespace}
                       {report.target.id ? `/${report.target.id}` : ""}
+                      {report.target.type === "review" && report.target.reviewId
+                        ? ` · review ${report.target.reviewId}`
+                        : ""}
                     </Link>
                   </div>
                   <span className="text-2xs text-muted-foreground">
@@ -168,6 +248,16 @@ export function AdminReportsTab() {
                     >
                       <XIcon /> Dismiss report
                     </Button>
+                    {report.target.type === "extension" ||
+                    report.target.type === "user" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openAction(report)}
+                      >
+                        Take action…
+                      </Button>
+                    ) : null}
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -184,6 +274,84 @@ export function AdminReportsTab() {
           No {status} reports right now.
         </p>
       )}
+
+      <Dialog
+        open={actionTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActionTarget(null)
+            setFollowUp(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Take action</DialogTitle>
+            <DialogDescription>
+              Act on{" "}
+              {actionTarget?.target.type === "extension" &&
+              actionTarget.target.id
+                ? `@${actionTarget.target.namespace}/${actionTarget.target.id}`
+                : `@${actionTarget?.target.namespace ?? ""}`}
+              . The report stays open until you close it.
+            </DialogDescription>
+          </DialogHeader>
+          {actionTarget ? (
+            <form onSubmit={runAction} className="flex flex-col gap-3">
+              <div className="flex flex-wrap gap-2">
+                {FOLLOW_UPS[
+                  actionTarget.target.type as "extension" | "user"
+                ].map((entry) => (
+                  <Button
+                    key={entry.value}
+                    type="button"
+                    size="sm"
+                    variant={followUp === entry.value ? "default" : "outline"}
+                    onClick={() => setFollowUp(entry.value)}
+                  >
+                    {entry.label}
+                  </Button>
+                ))}
+              </div>
+              {followUp === "yank" ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="yank-version">Release version</Label>
+                  <Input
+                    id="yank-version"
+                    value={version}
+                    onChange={(event) => setVersion(event.target.value)}
+                    placeholder="1.0.0"
+                    required
+                  />
+                </div>
+              ) : null}
+              {followUp === "hold" ||
+              followUp === "yank" ||
+              followUp === "suspend" ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="action-reason">Reason</Label>
+                  <Textarea
+                    id="action-reason"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    rows={3}
+                    placeholder="Shown to the account in a notification"
+                    required
+                  />
+                </div>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="submit"
+                  disabled={actionPending || followUp === null}
+                >
+                  {actionPending ? "Saving…" : "Confirm"}
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={target !== null}

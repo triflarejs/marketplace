@@ -1,6 +1,6 @@
 import { CheckCheckIcon, CheckIcon } from "lucide-react"
-import { useEffect, useState } from "react"
-import { Link } from "react-router"
+import { useState } from "react"
+import { Link, useSearchParams } from "react-router"
 import { toast } from "sonner"
 
 import type { Notification } from "@/lib/api"
@@ -12,42 +12,18 @@ import {
 } from "@/components/common/async-state"
 import { PageHeader } from "@/components/common/page-header"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/context/auth"
 import { usePagedList } from "@/hooks/use-paged-list"
 import { formatRelative, humanizeKind } from "@/lib/format"
+import { NOTIFICATION_TABS, resolvePageTab } from "@/lib/page-navigation"
 import { notificationsKey } from "@/lib/preload"
 import { errorMessage, th } from "@/lib/registry"
 
-const FILTER_KEY = "triflare.notifications.filter"
-
 export function NotificationsPage() {
   const { user } = useAuth()
-  // Start with the same value on the server and the first client render, then
-  // restore the remembered choice once the page is interactive.
-  const [filter, setFilterState] = useState<"all" | "unread">("all")
+  const [params] = useSearchParams()
+  const filter = resolvePageTab(NOTIFICATION_TABS, params.get("tab"), {}, "all")
   const [accepting, setAccepting] = useState<string | null>(null)
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(FILTER_KEY) === "unread") {
-        // Restoring a remembered UI preference after hydration.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setFilterState("unread")
-      }
-    } catch {
-      // Storage can be blocked; the all view is a safe fallback.
-    }
-  }, [])
-
-  function setFilter(value: "all" | "unread") {
-    setFilterState(value)
-    try {
-      localStorage.setItem(FILTER_KEY, value)
-    } catch {
-      // The filter still applies for this visit.
-    }
-  }
 
   const inbox = usePagedList(
     (cursor, signal) =>
@@ -144,16 +120,6 @@ export function NotificationsPage() {
           </Button>
         }
       />
-
-      <Tabs
-        value={filter}
-        onValueChange={(value) => setFilter(value as "all" | "unread")}
-      >
-        <TabsList>
-          <TabsTrigger value="all">All</TabsTrigger>
-          <TabsTrigger value="unread">Unread</TabsTrigger>
-        </TabsList>
-      </Tabs>
 
       {inbox.status === "error" ? (
         <ErrorState
@@ -261,14 +227,24 @@ function notificationTarget(notification: Notification): string | undefined {
     namespace?: unknown
     id?: unknown
     extensionId?: unknown
+    version?: unknown
   }
 
   if (typeof payload.namespace !== "string") {
     return undefined
   }
 
-  if (typeof payload.id === "string") {
-    return `/@${payload.namespace}/${payload.id}`
+  const extensionId =
+    typeof payload.id === "string"
+      ? payload.id
+      : typeof payload.extensionId === "string"
+        ? payload.extensionId
+        : null
+  if (extensionId) {
+    if (typeof payload.version === "string") {
+      return `/@${payload.namespace}/${extensionId}#v-${encodeURIComponent(payload.version)}`
+    }
+    return `/@${payload.namespace}/${extensionId}`
   }
 
   return `/@${payload.namespace}`

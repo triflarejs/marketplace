@@ -1,4 +1,9 @@
-import { FileArchiveIcon, TerminalIcon, TriangleAlertIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  FileArchiveIcon,
+  TerminalIcon,
+  TriangleAlertIcon,
+} from "lucide-react"
 import { useRef, useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -12,6 +17,11 @@ import { PageHeader } from "@/components/common/page-header"
 import { VersionStatusBadge } from "@/components/extensions/version-status"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuth } from "@/context/auth"
@@ -173,93 +183,108 @@ export function PublishPage() {
             .
           </p>
 
-          <details className="mt-2 rounded-lg border p-4">
-            <summary className="cursor-pointer text-sm font-medium select-none">
+          <Collapsible className="mt-2 rounded-lg border">
+            <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 p-4 text-left text-sm font-medium select-none">
               Upload a project archive instead
-            </summary>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Use this if you already have a{" "}
-              <span className="font-mono">.tar.gz</span> of your {extend.name}{" "}
-              project and would rather publish it in the browser.
-            </p>
-
-            <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor="publish-namespace">Publisher handle</Label>
-                  <Input
-                    id="publish-namespace"
-                    value={namespace}
-                    onChange={(event) => setNamespace(event.target.value)}
-                    required
-                    placeholder="your-name"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Your handle, or an organization you own.
-                  </p>
-                </div>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor="publish-id">Extension ID</Label>
-                  <Input
-                    id="publish-id"
-                    value={id}
-                    onChange={(event) => setId(event.target.value)}
-                    required
-                    placeholder="my-extension"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    The ID in{" "}
-                    <span className="font-mono">{extend.configFilename}</span>{" "}
-                    must match exactly.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor="publish-file">Project archive</Label>
-                <Input
-                  id="publish-file"
-                  ref={fileInput}
-                  type="file"
-                  accept=".gz,.tgz,.tar.gz,application/gzip,application/octet-stream"
-                  className="w-full min-w-0 text-xs sm:text-sm"
-                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                  required
-                />
-                <p className="text-xs text-muted-foreground">
-                  Include{" "}
-                  <span className="font-mono">{extend.configFilename}</span>,
-                  your sources, and a{" "}
-                  <span className="font-mono">package.json</span>. The version
-                  in the manifest must be newer than the latest published
-                  release.
+              <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="px-4 pb-4">
+                <p className="text-sm text-muted-foreground">
+                  Use this if you already have a{" "}
+                  <span className="font-mono">.tar.gz</span> of your{" "}
+                  {extend.name} project and would rather publish it in the
+                  browser.
                 </p>
-              </div>
 
-              {error ? (
-                <Alert variant="destructive">
-                  <AlertTitle>We couldn’t publish that</AlertTitle>
-                  <AlertDescription className="whitespace-pre-wrap">
-                    {error}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="submit"
-                  disabled={pending || needsTerms}
-                  variant="outline"
+                <form
+                  onSubmit={handleSubmit}
+                  className="mt-4 flex flex-col gap-4"
                 >
-                  <FileArchiveIcon />{" "}
-                  {pending ? "Uploading…" : "Upload project"}
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  This can take a few seconds.
-                </span>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label htmlFor="publish-namespace">
+                        Publisher handle
+                      </Label>
+                      <Input
+                        id="publish-namespace"
+                        value={namespace}
+                        onChange={(event) => setNamespace(event.target.value)}
+                        required
+                        placeholder="your-name"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Your handle, or an organization you own.
+                      </p>
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label htmlFor="publish-id">Extension ID</Label>
+                      <Input
+                        id="publish-id"
+                        value={id}
+                        onChange={(event) => setId(event.target.value)}
+                        required
+                        placeholder="my-extension"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        The ID in{" "}
+                        <span className="font-mono">
+                          {extend.configFilename}
+                        </span>{" "}
+                        must match exactly.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label htmlFor="publish-file">Project archive</Label>
+                    <Input
+                      id="publish-file"
+                      ref={fileInput}
+                      type="file"
+                      accept=".gz,.tgz,.tar.gz,application/gzip,application/octet-stream"
+                      className="w-full min-w-0 text-xs sm:text-sm"
+                      onChange={(event) =>
+                        setFile(event.target.files?.[0] ?? null)
+                      }
+                      required
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Include{" "}
+                      <span className="font-mono">{extend.configFilename}</span>
+                      , your sources, and a{" "}
+                      <span className="font-mono">package.json</span>. The
+                      version in the manifest must be newer than the latest
+                      published release.
+                    </p>
+                  </div>
+
+                  {error ? (
+                    <Alert variant="destructive">
+                      <AlertTitle>We couldn’t publish that</AlertTitle>
+                      <AlertDescription className="whitespace-pre-wrap">
+                        {error}
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="submit"
+                      disabled={pending || needsTerms}
+                      variant="outline"
+                    >
+                      <FileArchiveIcon />{" "}
+                      {pending ? "Uploading…" : "Upload project"}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      This can take a few seconds.
+                    </span>
+                  </div>
+                </form>
               </div>
-            </form>
-          </details>
+            </CollapsibleContent>
+          </Collapsible>
         </section>
 
         <aside className="flex flex-col gap-6">
@@ -358,14 +383,17 @@ export function PublishPage() {
             </Alert>
           ) : null}
           {result.buildLog ? (
-            <details className="rounded-md border">
-              <summary className="cursor-pointer px-3 py-2 text-sm">
+            <Collapsible className="rounded-md border">
+              <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm">
                 Build details
-              </summary>
-              <pre className="max-h-80 overflow-auto border-t p-3 font-mono text-2xs whitespace-pre-wrap">
-                {result.buildLog}
-              </pre>
-            </details>
+                <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" />
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <pre className="max-h-80 overflow-auto border-t p-3 font-mono text-2xs whitespace-pre-wrap">
+                  {result.buildLog}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
           ) : null}
         </section>
       ) : null}

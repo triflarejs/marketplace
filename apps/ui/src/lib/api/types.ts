@@ -33,7 +33,7 @@ export type ModerationStatus =
   "staging" | "pending" | "published" | "rejected" | "yanked" | "deprecated"
 
 export type VersionStatus = ModerationStatus
-export type SortOrder = "recent" | "downloads" | "updated" | "name"
+export type SortOrder = "recent" | "downloads" | "updated" | "name" | "rating"
 export type PageDirection = "back"
 export type BadgeField = "version" | "downloads" | "license"
 
@@ -62,8 +62,17 @@ export type NotificationKind =
   | "organization.owner.added"
   | "organization.owner.removed"
   | "driver.test"
+  | "extension.held"
+  | "extension.released"
+  | "version.yanked"
+  | "account.suspended"
+  | "account.restored"
+  | "extension.release"
+  | "extension.deprecated"
+  | "extension.yanked"
+  | "extension.advisory"
 
-export type ReportTargetType = "user" | "organization" | "extension"
+export type ReportTargetType = "user" | "organization" | "extension" | "review"
 export type ReportReason =
   | "spam"
   | "harassment"
@@ -123,6 +132,9 @@ export interface User {
   kind?: NamespaceKind
   displayName: string
   role?: UserRole
+  verified?: boolean
+  followers?: number
+  viewer?: { following: boolean }
   hasPublished: boolean
   bio?: string
   website?: string | null
@@ -134,11 +146,15 @@ export interface User {
   termsAcceptedAt?: string | null
   privacyAcceptedVersion?: number | null
   privacyAcceptedAt?: string | null
+  suspended?: { at: string; reason: string; by: string | null } | null
 }
 
 export interface Organization {
   namespace: string
   displayName: string
+  verified?: boolean
+  followers?: number
+  viewer?: { following: boolean }
   bio: string
   website?: string | null
   github?: string | null
@@ -349,6 +365,117 @@ export interface BuildWarning {
   message: string
 }
 
+export interface RatingSummary {
+  average: number | null
+  count: number
+}
+
+export interface ReviewAuthor {
+  namespace: string
+  displayName: string
+  verified?: boolean
+  avatarUrl?: string | null
+}
+
+export interface Review {
+  id: string
+  extension: { namespace: string | null; id: string | null }
+  author: ReviewAuthor
+  rating: number
+  body: string
+  createdAt: string
+  updatedAt: string
+  mine?: boolean
+  hidden?: boolean
+  hiddenAt?: string | null
+  hiddenBy?: string | null
+}
+
+export interface ReviewPage extends Page<Review> {
+  extension: { namespace: string; id: string }
+  summary: RatingSummary
+  viewerReview: Review | null
+}
+
+export interface ReviewInput {
+  rating: number
+  body?: string
+}
+
+export interface SourceReviewMark {
+  digest: string
+  status: "reviewed" | "flagged"
+  note: string
+  reviewedBy: string | null
+  reviewedAt: string
+  namespace?: string | null
+  extensionId?: string | null
+  version?: string | null
+  size?: number
+}
+
+export interface SourceReviewEntry {
+  digest: string
+  status: "pending" | "reviewed" | "flagged"
+  note: string
+  reviewedBy: string | null
+  reviewedAt: string | null
+  namespace: string | null
+  extensionId: string | null
+  version: string | null
+  size?: number
+}
+
+export interface SourceFileEntry {
+  path: string
+  size: number
+  sha256: string
+  binary: boolean
+}
+
+export interface SourceFileList {
+  digest: string
+  publicSource: boolean
+  review: SourceReviewMark | null
+  files: SourceFileEntry[]
+}
+
+export interface SourceFileDetail extends SourceFileEntry {
+  digest: string
+  review: SourceReviewMark | null
+  text: string
+  truncated: boolean
+}
+
+export interface DiffLine {
+  type: "context" | "add" | "del"
+  text: string
+  oldLine?: number
+  newLine?: number
+}
+
+export interface DiffHunk {
+  header: string
+  lines: DiffLine[]
+}
+
+export interface FileDiff {
+  path: string
+  status: "added" | "removed" | "modified"
+  additions: number
+  deletions: number
+  binary?: boolean
+  tooLarge?: boolean
+  hunks?: DiffHunk[]
+}
+
+export interface SourceDiff {
+  from: string
+  to: string
+  tooLarge: boolean
+  files: FileDiff[]
+}
+
 export interface VersionInfo {
   namespace: string
   id: string
@@ -361,6 +488,9 @@ export interface VersionInfo {
   createdAt: string
   downloads: number | string
   publishedAt?: string
+  changelog?: string
+  sourcePublic?: boolean
+  sourceReview?: { status: "reviewed" | "flagged"; reviewedAt: string }
   deprecation?: string | null
   rejectionReason?: string | null
   dist?: {
@@ -442,16 +572,66 @@ export interface ExtensionSummary {
   description: string
   publishedAt: string
   downloads?: number | string
+  color1?: string | null
+  category?: string | null
+  tags?: string[]
+  targets?: string[]
+  rating?: RatingSummary
+}
+
+export interface ExtensionHold {
+  reason: string
+  heldAt: string
+  heldBy: string | null
+  until: string | null
+}
+
+export interface HeldExtension {
+  namespace: string
+  id: string
+  name: string
+  reason: string
+  heldAt: string
+  heldBy: string | null
+  until: string | null
+}
+
+export interface SuspendedAccount {
+  namespace: string
+  displayName: string
+  reason: string
+  suspendedAt: string
+  suspendedBy: string | null
+}
+
+export interface ModerationOverview {
+  held: HeldExtension[]
+  suspended: SuspendedAccount[]
+}
+
+export interface HoldExtensionPayload {
+  reason: string
+  until?: string | null
+}
+
+export interface SuspendUserPayload {
+  reason: string
+}
+
+export interface YankVersionPayload {
+  reason: string
 }
 
 export interface ExtensionDetail extends ExtensionSummary {
   author: string | null
   license: string
-  color1?: string
   color2?: string
   color3?: string
   isUnsandboxed?: boolean | null
   versions: VersionInfo[]
+  followers?: number
+  viewer?: { following: boolean }
+  hold?: ExtensionHold | null
 }
 
 export interface ExtensionOwner {
@@ -497,10 +677,46 @@ export interface MarkNotificationsReadResult {
   updated: number
 }
 
+export interface FollowState {
+  following: boolean
+  followers: number
+}
+
+export interface FollowedExtension {
+  namespace: string
+  id: string
+  name: string
+  version: string | null
+  description: string
+}
+
+export interface FollowedUser {
+  namespace: string
+  displayName: string
+  kind: NamespaceKind
+  verified: boolean
+  avatarUrl?: string | null
+}
+
+export interface FollowedItem {
+  id: string
+  kind: "extension" | "user"
+  createdAt: string
+  target: FollowedExtension | FollowedUser
+}
+
+export type FollowList = Page<FollowedItem>
+
+export interface SendAdvisoryPayload {
+  message: string
+  version?: string
+}
+
 export interface ReportTarget {
   type: ReportTargetType
   namespace: string
   id: string | null
+  reviewId?: string | null
 }
 
 export interface Report {
@@ -551,6 +767,9 @@ export interface Meta {
   version: string
   tagline: string
   homepage: string
+  categories: string[]
+  targets: string[]
+  tags: Array<{ tag: string; count: number }>
   // The instance announcement the shell shows across the top, or null.
   banner?: { message: string; link: string | null } | null
 }
@@ -764,6 +983,7 @@ export interface CreateUserPayload {
 }
 
 export interface UpdateUserPayload {
+  namespace?: string
   displayName?: string
   password?: string
   currentPassword?: string
@@ -814,8 +1034,9 @@ export interface UpdateTokenPayload {
 
 export interface CreateReportPayload {
   targetType: ReportTargetType
-  targetNamespace: string
+  targetNamespace?: string
   targetExtensionId?: string
+  targetReviewId?: string
   reason: ReportReason
   description: string
 }
@@ -859,12 +1080,18 @@ export interface TokenListQuery extends PageQuery {
 export interface ExtensionListQuery extends PageQuery {
   sort?: SortOrder
   license?: string
+  category?: string
+  tag?: string
+  target?: string
   namespace?: string
 }
 
 export interface SearchOptions extends PageQuery {
   sort?: SortOrder
   license?: string
+  category?: string
+  tag?: string
+  target?: string
 }
 
 export interface VersionListQuery extends PageQuery {
@@ -1183,9 +1410,15 @@ export interface UsersResource {
     options?: RequestOptions
   ): Promise<User>
   delete(namespace: string, options?: RequestOptions): Promise<void>
+  follow(namespace: string, options?: RequestOptions): Promise<FollowState>
+  unfollow(namespace: string, options?: RequestOptions): Promise<FollowState>
   webhooks: AccountWebhooksResource
   avatar: UserImageResource
   banner: UserImageResource
+}
+
+export interface FollowsResource {
+  list(query?: PageQuery): Promise<FollowList>
 }
 
 export interface OrgsResource {
@@ -1242,6 +1475,50 @@ export interface ReportsResource {
   get(id: string, options?: RequestOptions): Promise<ReportOwnerView>
 }
 
+export interface ExtensionReviewsResource {
+  list(namespace: string, id: string, query?: PageQuery): Promise<ReviewPage>
+  create(
+    namespace: string,
+    id: string,
+    payload: ReviewInput,
+    options?: RequestOptions
+  ): Promise<Review>
+  updateMine(
+    namespace: string,
+    id: string,
+    payload: ReviewInput,
+    options?: RequestOptions
+  ): Promise<Review>
+  deleteMine(
+    namespace: string,
+    id: string,
+    options?: RequestOptions
+  ): Promise<void>
+}
+
+export interface ExtensionSourceResource {
+  files(
+    namespace: string,
+    id: string,
+    version: string,
+    options?: RequestOptions
+  ): Promise<SourceFileList>
+  file(
+    namespace: string,
+    id: string,
+    version: string,
+    path: string,
+    options?: RequestOptions
+  ): Promise<SourceFileDetail>
+  diff(
+    namespace: string,
+    id: string,
+    from: string,
+    to: string,
+    options?: RequestOptions
+  ): Promise<SourceDiff>
+}
+
 export interface ExtensionVersionsResource {
   list(
     namespace: string,
@@ -1279,6 +1556,9 @@ export interface ExtensionVersionsResource {
     version: string,
     options?: RequestOptions
   ): Promise<Blob>
+  sourceFiles: ExtensionSourceResource["files"]
+  sourceFile: ExtensionSourceResource["file"]
+  sourceDiff: ExtensionSourceResource["diff"]
   download(
     namespace: string,
     id: string,
@@ -1377,12 +1657,23 @@ export interface ExtensionsResource {
     options?: RequestOptions
   ): Promise<ExtensionDetail>
   delete(namespace: string, id: string, options?: RequestOptions): Promise<void>
+  follow(
+    namespace: string,
+    id: string,
+    options?: RequestOptions
+  ): Promise<FollowState>
+  unfollow(
+    namespace: string,
+    id: string,
+    options?: RequestOptions
+  ): Promise<FollowState>
   versions: ExtensionVersionsResource
   tags: ExtensionTagsResource
   owners: ExtensionOwnersResource
   transfers: ExtensionTransfersResource
   webhooks: ExtensionWebhooksResource
   analytics: ExtensionAnalyticsResource
+  reviews: ExtensionReviewsResource
 }
 
 export interface ExtensionAnalyticsResource {
@@ -1483,4 +1774,176 @@ export interface AdminResource {
   listPendingVersions(
     query?: PendingVersionQuery
   ): Promise<Page<PendingVersion>>
+  getModeration(options?: RequestOptions): Promise<ModerationOverview>
+  holdExtension(
+    namespace: string,
+    id: string,
+    payload: HoldExtensionPayload,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; id: string; held: boolean }>
+  releaseExtension(
+    namespace: string,
+    id: string,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; id: string; held: boolean }>
+  yankVersion(
+    namespace: string,
+    id: string,
+    version: string,
+    payload: YankVersionPayload,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; id: string; version: string; status: string }>
+  sendAdvisory(
+    namespace: string,
+    id: string,
+    payload: SendAdvisoryPayload,
+    options?: RequestOptions
+  ): Promise<{
+    namespace: string
+    id: string
+    version: string | null
+    notified: number
+  }>
+  suspendUser(
+    namespace: string,
+    payload: SuspendUserPayload,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; suspended: boolean }>
+  restoreUser(
+    namespace: string,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; suspended: boolean }>
+  verifyPublisher(
+    namespace: string,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; verified: boolean; verifiedAt?: string }>
+  unverifyPublisher(
+    namespace: string,
+    options?: RequestOptions
+  ): Promise<{ namespace: string; verified: boolean }>
+  listReviews(query?: PageQuery & { hidden?: boolean }): Promise<Page<Review>>
+  moderateReview(
+    id: string,
+    hidden: boolean,
+    options?: RequestOptions
+  ): Promise<Review>
+  listSourceReviews(
+    status?: "pending" | "reviewed" | "flagged"
+  ): Promise<Collection<SourceReviewEntry>>
+  reviewSourceDigest(
+    digest: string,
+    payload: { status: "reviewed" | "flagged"; note?: string },
+    options?: RequestOptions
+  ): Promise<SourceReviewMark>
+}
+
+export type CollectionVisibility = "public" | "unlisted" | "private"
+
+export interface CollectionSummary {
+  namespace: string
+  slug: string
+  title: string
+  description: string
+  visibility: CollectionVisibility
+  featured: boolean
+  featuredAt?: string | null
+  itemCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CollectionItem {
+  position: number
+  note: string
+  extension?: ExtensionSummary
+  removed?: boolean
+  namespace?: string
+  id?: string
+}
+
+export interface CollectionDetail extends CollectionSummary {
+  canEdit: boolean
+  items: CollectionItem[]
+}
+
+export interface CollectionListQuery extends PageQuery {
+  owner?: string
+  featured?: boolean
+  mine?: boolean
+}
+
+export interface CreateCollectionPayload {
+  title: string
+  slug?: string
+  description?: string
+  visibility?: CollectionVisibility
+  namespace?: string
+}
+
+export interface UpdateCollectionPayload {
+  title?: string
+  description?: string
+  visibility?: CollectionVisibility
+}
+
+export interface CollectionsResource {
+  list(query?: CollectionListQuery): Promise<Page<CollectionSummary>>
+  listOwner(
+    namespace: string,
+    query?: PageQuery
+  ): Promise<Page<CollectionSummary>>
+  listAdmin(
+    query?: string,
+    options?: RequestOptions
+  ): Promise<Collection<CollectionSummary>>
+  get(
+    namespace: string,
+    slug: string,
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  create(
+    payload: CreateCollectionPayload,
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  update(
+    namespace: string,
+    slug: string,
+    payload: UpdateCollectionPayload,
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  delete(
+    namespace: string,
+    slug: string,
+    options?: RequestOptions
+  ): Promise<void>
+  addItem(
+    namespace: string,
+    slug: string,
+    extension: string,
+    note?: string,
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  removeItem(
+    namespace: string,
+    slug: string,
+    extensionNamespace: string,
+    extensionId: string,
+    options?: RequestOptions
+  ): Promise<void>
+  reorder(
+    namespace: string,
+    slug: string,
+    items: string[],
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  addSaved(
+    extensions: string[],
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
+  feature(
+    namespace: string,
+    slug: string,
+    featured: boolean,
+    options?: RequestOptions
+  ): Promise<CollectionDetail>
 }

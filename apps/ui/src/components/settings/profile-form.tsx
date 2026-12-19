@@ -40,6 +40,8 @@ export function ProfileForm({
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [newUsername, setNewUsername] = useState("")
+  const [renaming, setRenaming] = useState(false)
 
   if (!profile) {
     return null
@@ -64,6 +66,31 @@ export function ProfileForm({
       toast.error(errorMessage(error))
     } finally {
       setPending(false)
+    }
+  }
+
+  async function changeUsername(event: React.FormEvent) {
+    event.preventDefault()
+    if (!isSelf) {
+      return
+    }
+    const next = newUsername.trim()
+    if (!next || next === target.namespace) {
+      return
+    }
+    setRenaming(true)
+    try {
+      const updated = await th.users.update(target.namespace, {
+        namespace: next,
+      })
+      setUser(updated)
+      toast.success(
+        `Your username is now @${updated.namespace}. @${target.namespace} is your organization now.`
+      )
+      window.location.assign("/settings?tab=profile")
+    } catch (error) {
+      toast.error(errorMessage(error))
+      setRenaming(false)
     }
   }
 
@@ -323,6 +350,50 @@ export function ProfileForm({
 
       {isSelf ? (
         <>
+          <Separator />
+
+          <section className="flex flex-col gap-4">
+            <div>
+              <h2 className="text-base font-medium">Username</h2>
+              <p className="text-sm text-muted-foreground">
+                {`Your username is @${profile.namespace}. When you change it, @${profile.namespace} becomes an organization you own. Your profile, extensions, releases, and webhooks stay with that organization. Your account starts empty under the new username.`}
+              </p>
+            </div>
+            <form
+              onSubmit={changeUsername}
+              className="flex flex-col gap-3 rounded-lg border p-4"
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="profile-new-username">New username</Label>
+                <Input
+                  id="profile-new-username"
+                  value={newUsername}
+                  onChange={(event) => setNewUsername(event.target.value)}
+                  placeholder="your-new-name"
+                  maxLength={40}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  Lowercase letters, digits, and hyphens.
+                </p>
+              </div>
+              <Button
+                type="submit"
+                className="self-start"
+                disabled={
+                  renaming ||
+                  newUsername.trim() === "" ||
+                  newUsername.trim() === profile.namespace
+                }
+              >
+                {renaming ? "Changing…" : "Change username"}
+              </Button>
+            </form>
+          </section>
+
           <Separator />
 
           <section className="flex flex-col gap-2 rounded-lg border p-4">

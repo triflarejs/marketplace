@@ -1,5 +1,9 @@
 import { serverApi } from "@/lib/api.server"
-import { authorExtensionsKey, authorProfileKey } from "@/lib/preload"
+import {
+  authorCollectionsKey,
+  authorExtensionsKey,
+  authorProfileKey,
+} from "@/lib/preload"
 
 export { AuthorPage as default } from "@/pages/author-page"
 
@@ -17,13 +21,14 @@ export async function loader({
   const api = serverApi()
 
   try {
-    const [account, extensions] = await Promise.all([
+    const [account, extensions, collections] = await Promise.all([
       api.users.get(namespace),
       api.extensions.list({
         namespace,
         limit: 20,
         sort: "recent",
       }),
+      api.collections.listOwner(namespace, { limit: 20 }),
     ])
 
     const profile =
@@ -42,6 +47,7 @@ export async function loader({
       preload: {
         [authorProfileKey(namespace)]: profile,
         [authorExtensionsKey(namespace)]: extensions,
+        [authorCollectionsKey(namespace)]: collections,
       },
     }
   } catch {

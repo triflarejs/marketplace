@@ -23,6 +23,12 @@ import { usePagedList } from "@/hooks/use-paged-list"
 import { useSearchShortcut } from "@/hooks/use-search-shortcut"
 import { pluralize } from "@/lib/format"
 import { licenseName } from "@/lib/licenses"
+import {
+  CATEGORIES,
+  categoryLabel,
+  TARGETS,
+  targetLabel,
+} from "@/lib/marketplace-metadata"
 import { exploreKey } from "@/lib/preload"
 import { th } from "@/lib/registry"
 
@@ -31,7 +37,15 @@ const SORTS = [
   { value: "downloads", label: "Most downloaded" },
   { value: "updated", label: "Recently updated" },
   { value: "name", label: "Name (A–Z)" },
+  { value: "rating", label: "Best rated" },
 ] as const
+
+const CATEGORY_OPTIONS = [
+  { value: "all", label: "All categories" },
+  ...CATEGORIES,
+]
+
+const TARGET_OPTIONS = [{ value: "all", label: "Any editor" }, ...TARGETS]
 
 const LICENSES = [
   "MIT",
@@ -45,6 +59,8 @@ const LICENSES = [
 // Long enough to finish a word, short enough that results feel live.
 const TYPING_DELAY = 350
 
+type FilterKey = "q" | "license" | "tag" | "category" | "target"
+
 export function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const query = params.get("q") ?? ""
@@ -52,9 +68,13 @@ export function ExplorePage() {
   const sort =
     SORTS.find((entry) => entry.value === requestedSort)?.value ?? "recent"
   const license = params.get("license") ?? ""
+  const category = params.get("category") ?? ""
+  const target = params.get("target") ?? ""
+  const tag = params.get("tag") ?? ""
 
   const [text, setText] = useState(query)
   const [licenseText, setLicenseText] = useState(license)
+  const [tagText, setTagText] = useState(tag)
   const searchField = useRef<HTMLInputElement | null>(null)
 
   // What the URL was last set to by this page. A value arriving in the URL that
@@ -62,6 +82,7 @@ export function ExplorePage() {
   // should follow it.
   const pushedQuery = useRef(query)
   const pushedLicense = useRef(license)
+  const pushedTag = useRef(tag)
 
   useSearchShortcut(() => {
     searchField.current?.focus()
@@ -69,7 +90,7 @@ export function ExplorePage() {
   }, 10)
 
   const commit = useCallback(
-    (patch: { q?: string; license?: string }, mode: "replace" | "push") => {
+    (patch: Partial<Record<FilterKey, string>>, mode: "replace" | "push") => {
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
@@ -93,6 +114,9 @@ export function ExplorePage() {
       const options = {
         sort,
         license: license || undefined,
+        category: category || undefined,
+        tag: tag || undefined,
+        target: target || undefined,
         cursor,
         limit: 20,
         signal,
@@ -101,8 +125,8 @@ export function ExplorePage() {
         ? th.extensions.search(query, options)
         : th.extensions.list(options)
     },
-    [query, sort, license],
-    exploreKey(query, sort, license)
+    [query, sort, license, category, tag, target],
+    exploreKey(query, sort, license, category, tag, target)
   )
 
   useEffect(() => {
@@ -118,6 +142,13 @@ export function ExplorePage() {
       setLicenseText(license)
     }
   }, [license])
+
+  useEffect(() => {
+    if (tag !== pushedTag.current) {
+      pushedTag.current = tag
+      setTagText(tag)
+    }
+  }, [tag])
 
   useEffect(() => {
     const value = text.trim()
@@ -145,13 +176,28 @@ export function ExplorePage() {
     return () => window.clearTimeout(timer)
   }, [licenseText, license, commit])
 
+  useEffect(() => {
+    const value = tagText.trim().toLowerCase()
+    if (value === tag) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      pushedTag.current = value
+      commit({ tag: value }, "replace")
+    }, TYPING_DELAY)
+    return () => window.clearTimeout(timer)
+  }, [tagText, tag, commit])
+
   function applyFilters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const value = text.trim()
     const licenseValue = licenseText.trim()
+    const tagValue = tagText.trim().toLowerCase()
     pushedQuery.current = value
     pushedLicense.current = licenseValue
-    commit({ q: value, license: licenseValue }, "push")
+    pushedTag.current = tagValue
+    commit({ q: value, license: licenseValue, tag: tagValue }, "push")
   }
 
   function updateSort(value: string | null) {
@@ -169,19 +215,26 @@ export function ExplorePage() {
     )
   }
 
+  function updateSelect(key: "category" | "target", value: string | null) {
+    commit({ [key]: value === "all" ? "" : (value ?? "") }, "replace")
+  }
+
   function clearQuery() {
     setText("")
     pushedQuery.current = ""
     commit({ q: "" }, "replace")
   }
 
-  function removeFilter(key: "q" | "license") {
+  function removeFilter(key: FilterKey) {
     if (key === "q") {
       setText("")
       pushedQuery.current = ""
-    } else {
+    } else if (key === "license") {
       setLicenseText("")
       pushedLicense.current = ""
+    } else if (key === "tag") {
+      setTagText("")
+      pushedTag.current = ""
     }
     commit({ [key]: "" }, "replace")
   }
@@ -200,13 +253,17 @@ export function ExplorePage() {
   function clearFilters() {
     setText("")
     setLicenseText("")
+    setTagText("")
     pushedQuery.current = ""
     pushedLicense.current = ""
+    pushedTag.current = ""
     setParams(new URLSearchParams(), { preventScrollReset: true })
   }
 
   const activeSort = SORTS.find((entry) => entry.value === sort)
-  const hasFilters = Boolean(query || license || sort !== "recent")
+  const hasFilters = Boolean(
+    query || license || tag || category || target || sort !== "recent"
+  )
 
   return (
     <div className="flex flex-col gap-6">
@@ -219,83 +276,137 @@ export function ExplorePage() {
       <form
         onSubmit={applyFilters}
         aria-label="Filter extensions"
-        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        className="flex flex-col gap-3"
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Label htmlFor="explore-query">Search</Label>
-          <div className="group relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="explore-query"
-              ref={searchField}
-              name="q"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && text) {
-                  event.preventDefault()
-                  clearQuery()
-                }
-              }}
-              placeholder="Search by name, author, or description"
-              className="pr-9 pl-8"
-              enterKeyHint="search"
-            />
-            {text ? null : (
-              <kbd
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border bg-muted px-1 font-mono text-3xs text-muted-foreground group-focus-within:opacity-0"
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Label htmlFor="explore-query">Search</Label>
+            <div className="group relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="explore-query"
+                ref={searchField}
+                name="q"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && text) {
+                    event.preventDefault()
+                    clearQuery()
+                  }
+                }}
+                placeholder="Search by name, author, or description"
+                className="pr-9 pl-8"
+                enterKeyHint="search"
+              />
+              {text ? null : (
+                <kbd
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border bg-muted px-1 font-mono text-3xs text-muted-foreground group-focus-within:opacity-0"
+                >
+                  /
+                </kbd>
+              )}
+            </div>
+          </div>
+          <div className="flex w-full flex-col gap-1.5 sm:w-48">
+            <Label htmlFor="explore-sort">Sort by</Label>
+            <Select items={SORTS} value={sort} onValueChange={updateSort}>
+              <SelectTrigger id="explore-sort" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SORTS.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Button type="submit" className="flex-1 sm:flex-none">
+              Apply filters
+            </Button>
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="flex-1 sm:flex-none"
+                onClick={clearFilters}
               >
-                /
-              </kbd>
-            )}
+                Clear all
+              </Button>
+            ) : null}
           </div>
         </div>
-        <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-44">
-          <Label htmlFor="explore-license">License</Label>
-          <Input
-            id="explore-license"
-            name="license"
-            list="explore-licenses"
-            value={licenseText}
-            onChange={(event) => setLicenseText(event.target.value)}
-            placeholder="Any license"
-          />
-          <datalist id="explore-licenses">
-            {LICENSES.map((entry) => (
-              <option key={entry} value={entry} />
-            ))}
-          </datalist>
-        </div>
-        <div className="flex w-full flex-col gap-1.5 sm:w-48">
-          <Label htmlFor="explore-sort">Sort by</Label>
-          <Select items={SORTS} value={sort} onValueChange={updateSort}>
-            <SelectTrigger id="explore-sort" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SORTS.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="explore-license">License</Label>
+            <Input
+              id="explore-license"
+              name="license"
+              list="explore-licenses"
+              value={licenseText}
+              onChange={(event) => setLicenseText(event.target.value)}
+              placeholder="Any license"
+            />
+            <datalist id="explore-licenses">
+              {LICENSES.map((entry) => (
+                <option key={entry} value={entry} />
               ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          <Button type="submit" className="flex-1 sm:flex-none">
-            Apply filters
-          </Button>
-          {hasFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="flex-1 sm:flex-none"
-              onClick={clearFilters}
+            </datalist>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="explore-tag">Tag</Label>
+            <Input
+              id="explore-tag"
+              name="tag"
+              value={tagText}
+              onChange={(event) => setTagText(event.target.value)}
+              placeholder="Any tag"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="explore-category">Category</Label>
+            <Select
+              items={CATEGORY_OPTIONS}
+              value={category || "all"}
+              onValueChange={(value) => updateSelect("category", value)}
             >
-              Clear all
-            </Button>
-          ) : null}
+              <SelectTrigger id="explore-category" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CATEGORY_OPTIONS.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="explore-target">Editor</Label>
+            <Select
+              items={TARGET_OPTIONS}
+              value={target || "all"}
+              onValueChange={(value) => updateSelect("target", value)}
+            >
+              <SelectTrigger id="explore-target" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TARGET_OPTIONS.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </form>
 
@@ -312,6 +423,24 @@ export function ExplorePage() {
             <FilterChip
               label={`License: ${licenseName(license)}`}
               onRemove={() => removeFilter("license")}
+            />
+          ) : null}
+          {tag ? (
+            <FilterChip
+              label={`Tag: ${tag}`}
+              onRemove={() => removeFilter("tag")}
+            />
+          ) : null}
+          {category ? (
+            <FilterChip
+              label={`Category: ${categoryLabel(category)}`}
+              onRemove={() => removeFilter("category")}
+            />
+          ) : null}
+          {target ? (
+            <FilterChip
+              label={`Editor: ${targetLabel(target)}`}
+              onRemove={() => removeFilter("target")}
             />
           ) : null}
           {sort !== "recent" && activeSort ? (
@@ -343,7 +472,7 @@ export function ExplorePage() {
           title="No extensions match"
           description={
             query
-              ? "Try a shorter search, or remove the license filter."
+              ? "Try a shorter search, or remove a filter."
               : "Nothing has been published with these filters yet."
           }
           action={

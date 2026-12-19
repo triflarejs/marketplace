@@ -121,24 +121,25 @@ test("admins edit the profile they are viewing", async ({ page }) => {
 
 test("manage tab content fills the panel", async ({ page }) => {
   await visit(page, "/@kamixfox/myextension/manage")
-  await page.getByRole("tab", { name: "Version labels" }).click()
+  await page.getByRole("link", { name: "Version labels" }).click()
   await expect(page.getByText("No version labels yet.")).toBeVisible()
 
   const content = await page.getByText("No version labels yet.").boundingBox()
-  const viewport = page.viewportSize()
-  expect(content?.width).toBeGreaterThan((viewport?.width ?? 0) * 0.8)
+  const main = await page.getByRole("main").boundingBox()
+  expect(content?.width).toBeGreaterThan((main?.width ?? 0) * 0.9)
 })
 
 test("notifications remember the unread filter", async ({ page }) => {
   await visit(page, "/notifications")
-  await page.getByRole("tab", { name: "Unread" }).click()
+  await page.getByRole("link", { name: "Unread" }).click()
   await expect(page.getByText("Nothing unread")).toBeVisible()
+  await expect(page).toHaveURL(/[?&]tab=unread/)
 
   await page.reload()
   await expect(page.getByText("Nothing unread")).toBeVisible()
-  await expect(page.getByRole("tab", { name: "Unread" })).toHaveAttribute(
-    "aria-selected",
-    "true"
+  await expect(page.getByRole("link", { name: "Unread" })).toHaveAttribute(
+    "aria-current",
+    "page"
   )
 })
 

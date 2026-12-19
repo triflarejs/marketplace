@@ -44,9 +44,12 @@ export default [
   route("__asset", "routes/asset.ts"),
   route("__badge/*", "routes/badge.ts"),
 
+  route("embed/collection/:namespace/:slug", "routes/embed-collection.tsx"),
   route("embed/:namespace/:id", "routes/embed-extension.tsx"),
   route("embed/:namespace", "routes/embed-profile.tsx"),
 
+  route(":namespace/collections/:slug", "routes/collection.tsx"),
+  route(":namespace/:id/source", "routes/source.tsx"),
   route(":namespace/:id", "routes/extension.tsx"),
   route(":namespace", "routes/author.tsx"),
   route("*", "routes/not-found.tsx"),

@@ -2,6 +2,12 @@ import { extensionPath, pathValue, pickQuery, requestOptions } from "./http"
 import type { HttpClient } from "./http"
 import type {
   AccountAnalytics,
+  CollectionDetail,
+  CollectionListQuery,
+  CollectionSummary,
+  CollectionsResource,
+  CreateCollectionPayload,
+  UpdateCollectionPayload,
   AccountAnalyticsQuery,
   AccountEmail,
   AccountVersionQuery,
@@ -29,6 +35,10 @@ import type {
   MailOutboxEntry,
   MailOutboxQuery,
   MailOutboxRetryResult,
+  ModerationOverview,
+  HoldExtensionPayload,
+  SuspendUserPayload,
+  YankVersionPayload,
   ExtensionAnalytics,
   ExtensionAnalyticsQuery,
   ExtensionDetail,
@@ -37,6 +47,8 @@ import type {
   ExtensionOwnerInvite,
   ExtensionSummary,
   ExtensionTransfer,
+  FollowList,
+  FollowState,
   ImageOptions,
   LegalDocument,
   MarkNotificationsReadResult,
@@ -66,6 +78,14 @@ import type {
   RedirectResult,
   Report,
   ReportOwnerView,
+  Review,
+  ReviewInput,
+  ReviewPage,
+  SourceDiff,
+  SourceFileDetail,
+  SourceFileList,
+  SourceReviewEntry,
+  SourceReviewMark,
   ReplaceDriversPayload,
   ReplaceDriversResult,
   RequestOptions,
@@ -76,6 +96,7 @@ import type {
   SystemStatus,
   ReviewVersionPayload,
   SearchOptions,
+  SendAdvisoryPayload,
   ServerConfig,
   ServerConfigUpdate,
   Session,
@@ -101,7 +122,16 @@ import type {
 } from "./types"
 
 const PAGE_KEYS = ["cursor", "limit", "dir"]
-const EXTENSION_KEYS = ["sort", "license", "cursor", "limit", "dir"]
+const EXTENSION_KEYS = [
+  "sort",
+  "license",
+  "category",
+  "tag",
+  "target",
+  "cursor",
+  "limit",
+  "dir",
+]
 
 function versionPath(namespace: string, id: string, version: string) {
   return `${extensionPath(namespace, id)}/versions/${pathValue(version, "version")}`
@@ -733,7 +763,10 @@ export class OrganizationWebhooksResource {
   ): Promise<Page<WebhookDelivery>> {
     return this.client.request(
       deliveryPath(organizationBase(namespace), webhookId),
-      { query: pickQuery(query, PAGE_KEYS), ...requestOptions(query) }
+      {
+        query: pickQuery(query, PAGE_KEYS),
+        ...requestOptions(query),
+      }
     )
   }
 
@@ -808,7 +841,10 @@ export class ExtensionWebhooksResource {
   ): Promise<Page<WebhookDelivery>> {
     return this.client.request(
       deliveryPath(extensionPath(namespace, id), webhookId),
-      { query: pickQuery(query, PAGE_KEYS), ...requestOptions(query) }
+      {
+        query: pickQuery(query, PAGE_KEYS),
+        ...requestOptions(query),
+      }
     )
   }
 
@@ -927,6 +963,7 @@ export class UsersResource {
     return this.client.request(`/users/${pathValue(namespace, "namespace")}`, {
       method: "PATCH",
       json: {
+        namespace: payload.namespace,
         displayName: payload.displayName,
         password: payload.password,
         currentPassword: payload.currentPassword,
@@ -948,6 +985,41 @@ export class UsersResource {
       method: "DELETE",
       responseType: "none",
       ...requestOptions(options),
+    })
+  }
+
+  follow(
+    namespace: string,
+    options: RequestOptions = {}
+  ): Promise<FollowState> {
+    return this.client.request(
+      `/users/${pathValue(namespace, "namespace")}/follow`,
+      { method: "POST", ...requestOptions(options) }
+    )
+  }
+
+  unfollow(
+    namespace: string,
+    options: RequestOptions = {}
+  ): Promise<FollowState> {
+    return this.client.request(
+      `/users/${pathValue(namespace, "namespace")}/follow`,
+      { method: "DELETE", ...requestOptions(options) }
+    )
+  }
+}
+
+export class FollowsResource {
+  client: HttpClient
+
+  constructor(client: HttpClient) {
+    this.client = client
+  }
+
+  list(query: PageQuery = {}): Promise<FollowList> {
+    return this.client.request("/me/follows", {
+      query: pickQuery(query, PAGE_KEYS),
+      ...requestOptions(query),
     })
   }
 }
@@ -1130,7 +1202,10 @@ export class NotificationsResource {
   markOneRead(id: string, options: RequestOptions = {}): Promise<Notification> {
     return this.client.request(
       `/notifications/${pathValue(id, "notification id")}`,
-      { method: "PATCH", ...requestOptions(options) }
+      {
+        method: "PATCH",
+        ...requestOptions(options),
+      }
     )
   }
 }
@@ -1152,6 +1227,7 @@ export class ReportsResource {
         targetType: payload.targetType,
         targetNamespace: payload.targetNamespace,
         targetExtensionId: payload.targetExtensionId,
+        targetReviewId: payload.targetReviewId,
         reason: payload.reason,
         description: payload.description,
       },
@@ -1300,6 +1376,49 @@ export class ExtensionVersionsResource {
     )
   }
 
+  sourceFiles(
+    namespace: string,
+    id: string,
+    version: string,
+    options: RequestOptions = {}
+  ): Promise<SourceFileList> {
+    return this.client.request(
+      `${versionPath(namespace, id, version)}/source/files`,
+      {
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  sourceFile(
+    namespace: string,
+    id: string,
+    version: string,
+    path: string,
+    options: RequestOptions = {}
+  ): Promise<SourceFileDetail> {
+    return this.client.request(
+      `${versionPath(namespace, id, version)}/source/file`,
+      {
+        query: { path },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  sourceDiff(
+    namespace: string,
+    id: string,
+    from: string,
+    to: string,
+    options: RequestOptions = {}
+  ): Promise<SourceDiff> {
+    return this.client.request(
+      `${extensionPath(namespace, id)}/versions/${pathValue(from, "from version")}/diff/${pathValue(to, "to version")}`,
+      { ...requestOptions(options) }
+    )
+  }
+
   download(
     namespace: string,
     id: string,
@@ -1308,7 +1427,10 @@ export class ExtensionVersionsResource {
   ): Promise<Blob> {
     return this.client.request(
       `${versionPath(namespace, id, version)}/download`,
-      { responseType: "blob", ...requestOptions(options) }
+      {
+        responseType: "blob",
+        ...requestOptions(options),
+      }
     )
   }
 }
@@ -1356,7 +1478,11 @@ export class ExtensionTagsResource {
   ): Promise<void> {
     return this.client.request(
       `${extensionPath(namespace, id)}/tags/${pathValue(tag, "tag")}`,
-      { method: "DELETE", responseType: "none", ...requestOptions(options) }
+      {
+        method: "DELETE",
+        responseType: "none",
+        ...requestOptions(options),
+      }
     )
   }
 }
@@ -1425,7 +1551,10 @@ export class ExtensionOwnersResource {
   ): Promise<{ data: { namespace: string; id: string; owner: string } }> {
     return this.client.request(
       `${ownerPath(namespace, id, ownerNamespace)}/accept`,
-      { method: "POST", ...requestOptions(options) }
+      {
+        method: "POST",
+        ...requestOptions(options),
+      }
     )
   }
 }
@@ -1532,6 +1661,63 @@ export class ExtensionAnalyticsResource {
   }
 }
 
+export class ExtensionReviewsResource {
+  client: HttpClient
+
+  constructor(client: HttpClient) {
+    this.client = client
+  }
+
+  list(
+    namespace: string,
+    id: string,
+    query: PageQuery = {}
+  ): Promise<ReviewPage> {
+    return this.client.request(`${extensionPath(namespace, id)}/reviews`, {
+      query: pickQuery(query, PAGE_KEYS),
+      ...requestOptions(query),
+    })
+  }
+
+  create(
+    namespace: string,
+    id: string,
+    payload: ReviewInput,
+    options: RequestOptions = {}
+  ): Promise<Review> {
+    return this.client.request(`${extensionPath(namespace, id)}/reviews`, {
+      method: "POST",
+      json: { rating: payload.rating, body: payload.body },
+      ...requestOptions(options),
+    })
+  }
+
+  updateMine(
+    namespace: string,
+    id: string,
+    payload: ReviewInput,
+    options: RequestOptions = {}
+  ): Promise<Review> {
+    return this.client.request(`${extensionPath(namespace, id)}/reviews/mine`, {
+      method: "PATCH",
+      json: { rating: payload.rating, body: payload.body },
+      ...requestOptions(options),
+    })
+  }
+
+  deleteMine(
+    namespace: string,
+    id: string,
+    options: RequestOptions = {}
+  ): Promise<void> {
+    return this.client.request(`${extensionPath(namespace, id)}/reviews/mine`, {
+      method: "DELETE",
+      responseType: "none",
+      ...requestOptions(options),
+    })
+  }
+}
+
 export class ExtensionsResource {
   client: HttpClient
   versions: ExtensionVersionsResource
@@ -1540,6 +1726,7 @@ export class ExtensionsResource {
   transfers: ExtensionTransfersResource
   webhooks: ExtensionWebhooksResource
   analytics: ExtensionAnalyticsResource
+  reviews: ExtensionReviewsResource
 
   constructor(client: HttpClient) {
     this.client = client
@@ -1549,11 +1736,12 @@ export class ExtensionsResource {
     this.transfers = new ExtensionTransfersResource(client)
     this.webhooks = new ExtensionWebhooksResource(client)
     this.analytics = new ExtensionAnalyticsResource(client)
+    this.reviews = new ExtensionReviewsResource(client)
   }
 
   list(query: ExtensionListQuery = {}): Promise<Page<ExtensionSummary>> {
     return this.client.request("/extensions", {
-      query: pickQuery(query, ["sort", "license", "namespace", ...PAGE_KEYS]),
+      query: pickQuery(query, [...EXTENSION_KEYS, "namespace"]),
       ...requestOptions(query),
     })
   }
@@ -1568,7 +1756,7 @@ export class ExtensionsResource {
     return this.client.request("/extensions", {
       query: {
         q: text,
-        ...pickQuery(options, ["sort", "license", ...PAGE_KEYS]),
+        ...pickQuery(options, EXTENSION_KEYS),
       },
       ...requestOptions(options),
     })
@@ -1599,6 +1787,28 @@ export class ExtensionsResource {
     return this.client.request(extensionPath(namespace, id), {
       method: "DELETE",
       responseType: "none",
+      ...requestOptions(options),
+    })
+  }
+
+  follow(
+    namespace: string,
+    id: string,
+    options: RequestOptions = {}
+  ): Promise<FollowState> {
+    return this.client.request(`${extensionPath(namespace, id)}/follow`, {
+      method: "POST",
+      ...requestOptions(options),
+    })
+  }
+
+  unfollow(
+    namespace: string,
+    id: string,
+    options: RequestOptions = {}
+  ): Promise<FollowState> {
+    return this.client.request(`${extensionPath(namespace, id)}/follow`, {
+      method: "DELETE",
       ...requestOptions(options),
     })
   }
@@ -1647,7 +1857,9 @@ export class AdminResource {
   getQuota(namespace: string, options: RequestOptions = {}): Promise<Quota> {
     return this.client.request(
       `/admin/users/${pathValue(namespace, "namespace")}/quota`,
-      { ...requestOptions(options) }
+      {
+        ...requestOptions(options),
+      }
     )
   }
 
@@ -1765,7 +1977,9 @@ export class AdminResource {
   ): Promise<MailOutboxDetail> {
     return this.client.request(
       `/admin/mail/outbox/${pathValue(id, "outbox id")}`,
-      { ...requestOptions(options) }
+      {
+        ...requestOptions(options),
+      }
     )
   }
 
@@ -1775,7 +1989,10 @@ export class AdminResource {
   ): Promise<MailOutboxRetryResult> {
     return this.client.request(
       `/admin/mail/outbox/${pathValue(id, "outbox id")}/retry`,
-      { method: "POST", ...requestOptions(options) }
+      {
+        method: "POST",
+        ...requestOptions(options),
+      }
     )
   }
 
@@ -1825,5 +2042,371 @@ export class AdminResource {
       },
       ...requestOptions(query),
     })
+  }
+
+  getModeration(options: RequestOptions = {}): Promise<ModerationOverview> {
+    return this.client.request("/admin/moderation", requestOptions(options))
+  }
+
+  holdExtension(
+    namespace: string,
+    id: string,
+    payload: HoldExtensionPayload,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; id: string; held: boolean }> {
+    return this.client.request(
+      `/admin/extensions/${pathValue(namespace, "namespace")}/${pathValue(id, "extension id")}/hold`,
+      {
+        method: "POST",
+        json: {
+          reason: payload.reason,
+          ...(payload.until !== undefined ? { until: payload.until } : {}),
+        },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  releaseExtension(
+    namespace: string,
+    id: string,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; id: string; held: boolean }> {
+    return this.client.request(
+      `/admin/extensions/${pathValue(namespace, "namespace")}/${pathValue(id, "extension id")}/hold`,
+      { method: "DELETE", ...requestOptions(options) }
+    )
+  }
+
+  yankVersion(
+    namespace: string,
+    id: string,
+    version: string,
+    payload: YankVersionPayload,
+    options: RequestOptions = {}
+  ): Promise<{
+    namespace: string
+    id: string
+    version: string
+    status: string
+  }> {
+    return this.client.request(
+      `/admin/extensions/${pathValue(namespace, "namespace")}/${pathValue(id, "extension id")}/versions/${pathValue(version, "version")}/yank`,
+      {
+        method: "POST",
+        json: { reason: payload.reason },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  sendAdvisory(
+    namespace: string,
+    id: string,
+    payload: SendAdvisoryPayload,
+    options: RequestOptions = {}
+  ): Promise<{
+    namespace: string
+    id: string
+    version: string | null
+    notified: number
+  }> {
+    return this.client.request(
+      `/admin/extensions/${pathValue(namespace, "namespace")}/${pathValue(id, "extension id")}/advisory`,
+      {
+        method: "POST",
+        json: {
+          message: payload.message,
+          ...(payload.version !== undefined
+            ? { version: payload.version }
+            : {}),
+        },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  suspendUser(
+    namespace: string,
+    payload: SuspendUserPayload,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; suspended: boolean }> {
+    return this.client.request(
+      `/admin/users/${pathValue(namespace, "namespace")}/suspend`,
+      {
+        method: "POST",
+        json: { reason: payload.reason },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  restoreUser(
+    namespace: string,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; suspended: boolean }> {
+    return this.client.request(
+      `/admin/users/${pathValue(namespace, "namespace")}/suspend`,
+      {
+        method: "DELETE",
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  verifyPublisher(
+    namespace: string,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; verified: boolean; verifiedAt?: string }> {
+    return this.client.request(
+      `/admin/users/${pathValue(namespace, "namespace")}/verify`,
+      {
+        method: "POST",
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  unverifyPublisher(
+    namespace: string,
+    options: RequestOptions = {}
+  ): Promise<{ namespace: string; verified: boolean }> {
+    return this.client.request(
+      `/admin/users/${pathValue(namespace, "namespace")}/verify`,
+      {
+        method: "DELETE",
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  listReviews(
+    query: PageQuery & { hidden?: boolean } = {}
+  ): Promise<Page<Review>> {
+    return this.client.request("/admin/reviews", {
+      query: {
+        ...pickQuery(query, PAGE_KEYS),
+        ...(query.hidden !== undefined ? { hidden: query.hidden } : {}),
+      },
+      ...requestOptions(query),
+    })
+  }
+
+  moderateReview(
+    id: string,
+    hidden: boolean,
+    options: RequestOptions = {}
+  ): Promise<Review> {
+    return this.client.request(`/admin/reviews/${pathValue(id, "review id")}`, {
+      method: "PATCH",
+      json: { hidden },
+      ...requestOptions(options),
+    })
+  }
+
+  listSourceReviews(
+    status: "pending" | "reviewed" | "flagged" = "pending"
+  ): Promise<Collection<SourceReviewEntry>> {
+    return this.client.request("/admin/source-reviews", {
+      query: { status },
+    })
+  }
+
+  reviewSourceDigest(
+    digest: string,
+    payload: { status: "reviewed" | "flagged"; note?: string },
+    options: RequestOptions = {}
+  ): Promise<SourceReviewMark> {
+    return this.client.request(
+      `/admin/source-reviews/${pathValue(digest, "source digest")}`,
+      {
+        method: "POST",
+        json: { status: payload.status, note: payload.note },
+        ...requestOptions(options),
+      }
+    )
+  }
+}
+
+export class CollectionsResourceImpl implements CollectionsResource {
+  client: HttpClient
+
+  constructor(client: HttpClient) {
+    this.client = client
+  }
+
+  list(query: CollectionListQuery = {}): Promise<Page<CollectionSummary>> {
+    const extra: Record<string, string | boolean | undefined> = {
+      owner: query.owner,
+      featured: query.featured ? "true" : undefined,
+      mine: query.mine ? "true" : undefined,
+    }
+    return this.client.request("/collections", {
+      query: { ...pickQuery(query, PAGE_KEYS), ...extra },
+      ...requestOptions(query),
+    })
+  }
+
+  listOwner(
+    namespace: string,
+    query: PageQuery = {}
+  ): Promise<Page<CollectionSummary>> {
+    return this.client.request(
+      `/users/${pathValue(namespace, "namespace")}/collections`,
+      {
+        query: pickQuery(query, PAGE_KEYS),
+        ...requestOptions(query),
+      }
+    )
+  }
+
+  listAdmin(
+    query?: string,
+    options: RequestOptions = {}
+  ): Promise<Collection<CollectionSummary>> {
+    return this.client.request("/admin/collections", {
+      query: query ? { query } : undefined,
+      ...requestOptions(options),
+    })
+  }
+
+  get(
+    namespace: string,
+    slug: string,
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}`,
+      { ...requestOptions(options) }
+    )
+  }
+
+  create(
+    payload: CreateCollectionPayload,
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request("/collections", {
+      method: "POST",
+      json: {
+        title: payload.title,
+        slug: payload.slug,
+        description: payload.description,
+        visibility: payload.visibility,
+        namespace: payload.namespace,
+      },
+      ...requestOptions(options),
+    })
+  }
+
+  update(
+    namespace: string,
+    slug: string,
+    payload: UpdateCollectionPayload,
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}`,
+      {
+        method: "PATCH",
+        json: {
+          title: payload.title,
+          description: payload.description,
+          visibility: payload.visibility,
+        },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  delete(
+    namespace: string,
+    slug: string,
+    options: RequestOptions = {}
+  ): Promise<void> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}`,
+      {
+        method: "DELETE",
+        responseType: "none",
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  addItem(
+    namespace: string,
+    slug: string,
+    extension: string,
+    note?: string,
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}/items`,
+      {
+        method: "POST",
+        json: { extension, note },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  removeItem(
+    namespace: string,
+    slug: string,
+    extensionNamespace: string,
+    extensionId: string,
+    options: RequestOptions = {}
+  ): Promise<void> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}/items/${pathValue(extensionNamespace, "namespace")}/${pathValue(extensionId, "extension id")}`,
+      {
+        method: "DELETE",
+        responseType: "none",
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  reorder(
+    namespace: string,
+    slug: string,
+    items: string[],
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request(
+      `/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}/items`,
+      {
+        method: "PUT",
+        json: { items },
+        ...requestOptions(options),
+      }
+    )
+  }
+
+  addSaved(
+    extensions: string[],
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request("/me/collections/saved/items", {
+      method: "POST",
+      json: { extensions },
+      ...requestOptions(options),
+    })
+  }
+
+  feature(
+    namespace: string,
+    slug: string,
+    featured: boolean,
+    options: RequestOptions = {}
+  ): Promise<CollectionDetail> {
+    return this.client.request(
+      `/admin/collections/${pathValue(namespace, "namespace")}/${pathValue(slug, "slug")}/feature`,
+      {
+        method: "POST",
+        json: { featured },
+        ...requestOptions(options),
+      }
+    )
   }
 }

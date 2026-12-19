@@ -10,7 +10,7 @@ test("manage tabs are addressable through the URL", async ({ page }) => {
     page.getByRole("heading", { name: "People with access" })
   ).toBeVisible()
 
-  await page.getByRole("tab", { name: "Automation" }).click()
+  await page.getByRole("link", { name: "Automation" }).click()
 
   await expect(page).toHaveURL(/[?&]tab=automation/)
   await expect(
@@ -39,7 +39,7 @@ test("removing a release asks for the version to be typed", async ({
 
   await page.getByRole("button", { name: "Remove release" }).first().click()
 
-  const dialog = page.getByRole("dialog")
+  const dialog = page.getByRole("alertdialog")
   await expect(
     dialog.getByRole("heading", { name: "Remove v0.2.0?" })
   ).toBeVisible()

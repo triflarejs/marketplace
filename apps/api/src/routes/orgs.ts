@@ -194,7 +194,22 @@ export function makeOrgsRouter({
 
   router.get('/:namespace', async (req, res) => {
     const org = await loadOrg(req.params.namespace);
-    res.set('ETag', userEtag(org)).json(organizationToObject(org, config));
+    const out = organizationToObject(org, config) as any;
+    out.followers = await db.Follows.count({ where: { TargetKind: 'user', TargetId: org.Id } });
+    if (req.auth) {
+      const follow = await db.Follows.findUnique({
+        where: {
+          UserId_TargetKind_TargetId: {
+            UserId: req.auth.user.Id,
+            TargetKind: 'user',
+            TargetId: org.Id,
+          },
+        },
+        select: { Id: true },
+      });
+      out.viewer = { following: Boolean(follow) };
+    }
+    res.set('ETag', userEtag(org)).json(out);
   });
 
   // Only the profile fields, and only from the owner list. An organization has
@@ -257,7 +272,22 @@ export function makeOrgsRouter({
         where: { OR: [{ FromNamespace: org.Namespace }, { ToNamespace: org.Namespace }] },
       });
       // The extensions the organization published are gone with its versions,
-      // so their identity rows go with them.
+      // so their identity rows go with them. Followers of those extensions and
+      // of the organization itself have nothing left to follow.
+      const extensionRows = await tx.Extensions.findMany({
+        where: { Namespace: org.Namespace },
+        select: { Id: true },
+      });
+      await tx.Follows.deleteMany({
+        where: {
+          OR: [
+            { TargetKind: 'user', TargetId: org.Id },
+            ...(extensionRows.length > 0
+              ? [{ TargetKind: 'extension', TargetId: { in: extensionRows.map((row) => row.Id) } }]
+              : []),
+          ],
+        },
+      });
       await tx.Extensions.deleteMany({ where: { Namespace: org.Namespace } });
       await tx.Users.delete({ where: { Id: org.Id } });
       await audit(tx, req.auth.user, 'org.delete', { namespace: org.Namespace });

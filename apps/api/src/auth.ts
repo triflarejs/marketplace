@@ -49,6 +49,7 @@ const SESSION_USER_FIELDS = {
   BannerUrl: true,
   AvatarBlobDigest: true,
   BannerBlobDigest: true,
+  SuspendedAt: true,
 };
 
 export function makeAuthenticate(db) {
@@ -110,6 +111,7 @@ async function lookupToken(db, hash) {
   });
   if (session) {
     if (session.ExpiresAt && session.ExpiresAt <= new Date()) return null;
+    if (session.Users?.SuspendedAt) return null;
     return {
       tokenId: session.Id,
       tokenType: 'session',
@@ -132,6 +134,7 @@ async function lookupToken(db, hash) {
   });
   if (!token) return null;
   if (token.ExpiresAt && token.ExpiresAt <= new Date()) return null;
+  if (token.Users?.SuspendedAt) return null;
   return {
     tokenId: token.Id,
     tokenType: 'automation',
