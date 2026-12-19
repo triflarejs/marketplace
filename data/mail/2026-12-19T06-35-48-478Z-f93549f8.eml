@@ -1,0 +1,10 @@
+From: no-reply@localhost
+To: trigger@example.com
+Subject: Driver test email
+Date: Sat, 19 Dec 2026 06:35:48 GMT
+X-Purpose: test
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+This is a test email sent from the drivers admin. If you received it, the mail driver is working.
