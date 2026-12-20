@@ -31,8 +31,6 @@ test("an announcement is read with the page and sits above the content", async (
   })
   await visit(page, "/")
 
-  // The text is rendered twice so the scroll has no gap; either copy is
-  // the same sentence.
   await expect(
     page.getByText("Scheduled maintenance at 02:00 UTC.").first()
   ).toBeVisible()

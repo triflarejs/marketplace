@@ -199,37 +199,3 @@
     opacity: 0.7;
   }
 }
-/* The announcement banner: one line, scrolled. Each copy carries its own
-   trailing space, so translating by half the track has no jump at the wrap. */
-@keyframes announcement-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.announcement-track {
-  display: flex;
-  width: max-content;
-  white-space: nowrap;
-  animation: announcement-marquee 32s linear infinite;
-}
-
-.announcement-track:hover,
-.announcement-track:focus-within {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .announcement-track {
-    width: auto;
-    animation: none;
-    transform: none;
-    white-space: normal;
-  }
-  .announcement-track [data-marquee-dup] {
-    display: none;
-  }
-}
