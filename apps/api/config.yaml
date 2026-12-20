@@ -17,7 +17,7 @@ secrets:
 requireHttps: false
 # The API and the web client run on different ports in a local checkout.
 cors:
-  allowedOrigins: ["http://localhost:3001"]
+  allowedOrigins: ['http://localhost:3001']
 database:
   url: postgres://postgres:postgres@localhost:5432/triflare
   maxConnections: 10
