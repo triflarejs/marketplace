@@ -337,8 +337,13 @@ const RESET_TABLES = [
 ];
 
 // One implicit transaction resets every table and restarts the sequences, so a
-// test that asserts on `String(1)` still sees id 1.
+// test that asserts on `String(1)` still sees id 1. The exclusive table locks
+// make the reset wait for fire-and-forget writes (auditSoon, webhook
+// scheduling) left over from the previous test: without them such a row can
+// commit after the DELETE has scanned its table, survive the reset, and then
+// take the id the restarted sequence hands to the next test's insert.
 const RESET_SQL = [
+  `LOCK TABLE ${RESET_TABLES.map((table) => `"${table}"`).join(', ')} IN ACCESS EXCLUSIVE MODE`,
   ...RESET_TABLES.map((table) => `DELETE FROM "${table}"`),
   `DO $$
     DECLARE seq record;

@@ -151,3 +151,5 @@ vite.config.ts.timestamp-*
 # PowerDocs output and cache
 docs-dist/
 .powerdocs/
+
+data/
