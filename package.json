@@ -1,16 +1,17 @@
 {
-  "name": "{{name}}",
-  "version": "0.0.0",
-  "description": "{{description}}",
+  "name": "@triflarejs/marketplace",
+  "version": "1.0.0-alpha.1",
+  "private": true,
+  "description": "The marketplace for extensions built with Triflare Extend.",
   "keywords": [
     "typescript",
     "node",
-    "library",
-    "esm"
+    "registry",
+    "extensions"
   ],
   "repository": {
     "type": "git",
-    "url": "{{repo_url}}.git"
+    "url": "https://github.com/triflarejs/marketplace.git"
   },
   "license": "Apache-2.0",
   "author": "Triflare",
@@ -18,41 +19,43 @@
   "engines": {
     "node": ">=26.13.0"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
+  "workspaces": [
+    "apps/*"
   ],
-  "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepublishOnly": "npm run check && npm test && npm run build",
-    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run build -w apps/api && npm run build -w apps/ui",
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/ui",
     "test": "rs test",
     "lint": "rs lint",
     "format": "rs fmt",
     "format:check": "rs fmt --check",
-    "check": "rs check --type-check"
+    "check": "rs check --type-check",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@semantic-release/changelog": "^8.0.0",
+    "@semantic-release/exec": "^8.0.1",
     "@semantic-release/git": "^12.0.0",
-    "@semantic-release/github": "^13.0.0",
+    "@semantic-release/github": "^13.0.2",
     "@types/node": "^26.6.12",
+    "conventional-changelog-conventionalcommits": "^10.4.1",
+    "prettier": "^3.10.3",
     "rstack": "^0.10.2",
-    "semantic-release": "^26.0.2",
-    "typescript": "^7.0.2"
+    "semantic-release": "^26.0.3",
+    "typescript": "^7.1.2",
+    "prettier-plugin-tailwindcss": "^0.8.1"
   },
   "overrides": {
-    "@rstackjs/cli-win32-ia32-msvc": "0.10.2"
+    "@rstackjs/cli-win32-ia32-msvc": "0.10.2",
+    "dompurify": "^3.4.17",
+    "effect": "^3.22.1",
+    "minimatch": "^11.0.1",
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
+    }
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true
   }
 }

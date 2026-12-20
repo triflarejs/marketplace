@@ -1,0 +1,176 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import YAML from 'yaml';
+import { extendConfigFilename } from './product.ts';
+
+const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts']);
+
+// A single line can match several patterns, and a minified file can put
+// thousands of matches on one line, so the report is capped. The cap is per
+// version: a handful of hits is enough to tell a reviewer what to look at.
+const MAX_WARNINGS = 50;
+
+const PATTERNS = [
+  {
+    code: 'fetch',
+    // A member call is left alone: Scratch.fetch() is the sandboxed wrapper
+    // TurboWarp asks extensions to use, so flagging it would be noise.
+    match: /(?<!\.)\bfetch\s*\(/g,
+    message: 'Calls fetch() directly; prefer Scratch.fetch().',
+  },
+  {
+    code: 'eval',
+    match: /\beval\s*\(/g,
+    message: 'Runs a string as code with eval().',
+  },
+  {
+    code: 'new-function',
+    match: /\bnew\s+Function\b/g,
+    message: 'Builds a function from a string with new Function().',
+  },
+  {
+    code: 'xmlhttprequest',
+    match: /\bXMLHttpRequest\b/g,
+    message: 'Opens a raw XMLHttpRequest instead of using Scratch.fetch().',
+  },
+  {
+    code: 'insecure-http',
+    match: /http:\/\//g,
+    message: 'References a plaintext http:// URL.',
+  },
+];
+
+// Build hooks are shell commands in extend.yaml that run wherever the project is
+// built, including this server, so they are reported next to the source
+// patterns even though they live in YAML rather than JavaScript.
+const BUILD_HOOK_PHASES = [
+  { key: 'before', message: 'Runs a shell command before the build:' },
+  { key: 'after', message: 'Runs a shell command after the build:' },
+];
+
+async function scanBuildHooks(projectDir, files, warnings) {
+  const configFile = extendConfigFilename();
+  if (!files.includes(configFile)) return;
+  let text;
+  try {
+    text = await readFile(path.join(projectDir, configFile), 'utf8');
+  } catch {
+    return;
+  }
+  let doc;
+  try {
+    doc = YAML.parseDocument(text);
+  } catch {
+    // Invalid YAML is refused by the publish path, which parses the same file
+    // for the manifest; there is nothing to report from it here.
+    return;
+  }
+  const build = doc.getIn(['build'], true);
+  if (!YAML.isMap(build)) return;
+  // Ranges are walked forward instead of rescanning the text from the start for
+  // every command, which would make this pass quadratic on a large config. A
+  // YAML map may list `after` before `before`, so a range that points backwards
+  // restarts the walk rather than mis-numbering the line.
+  let line = 1;
+  let scanned = 0;
+  for (const phase of BUILD_HOOK_PHASES) {
+    const commands = build.get(phase.key, true);
+    if (!YAML.isSeq(commands)) continue;
+    for (const command of commands.items) {
+      if (!YAML.isScalar(command) || typeof command.value !== 'string') continue;
+      const offset = command.range?.[0] ?? 0;
+      if (offset < scanned) {
+        line = 1;
+        scanned = 0;
+      }
+      while (scanned < offset && scanned < text.length) {
+        if (text.charCodeAt(scanned) === 10) line += 1;
+        scanned += 1;
+      }
+      warnings.push({
+        code: 'build-hook',
+        file: configFile,
+        line,
+        message: `${phase.message} ${JSON.stringify(command.value)}`,
+      });
+      // The report is capped, so a config with hundreds of hooks stops being
+      // read here instead of growing past the limit.
+      if (warnings.length >= MAX_WARNINGS) return;
+    }
+  }
+}
+
+function scanText(text, file) {
+  const warnings: any[] = [];
+  const found: any[] = [];
+  for (let order = 0; order < PATTERNS.length; order++) {
+    const pattern = PATTERNS[order];
+    // Matching the whole text lets `\s` span a newline, so an expression
+    // broken across lines (`fetch(\n...)`, `new\nFunction`) is still caught.
+    // Matches arrive in order, so the line counter only moves forward and a
+    // line that already produced a hit is skipped.
+    let line = 1;
+    let nextNewline = text.indexOf('\n');
+    let lastLine = 0;
+    let added = 0;
+    for (const match of text.matchAll(pattern.match)) {
+      while (nextNewline !== -1 && match.index > nextNewline) {
+        line += 1;
+        nextNewline = text.indexOf('\n', nextNewline + 1);
+      }
+      if (line === lastLine) continue;
+      lastLine = line;
+      found.push({ order, line, code: pattern.code, message: pattern.message });
+      // Cap each pattern on its own, not on the shared list: capping in
+      // pattern order would drop early lines from a later pattern and keep
+      // late lines from an earlier one, so the sort below could not recover
+      // the first MAX_WARNINGS findings in source order.
+      if (++added >= MAX_WARNINGS) break;
+    }
+  }
+  // Read in source order: top to bottom, and within a line the pattern order.
+  found.sort((a, b) => a.line - b.line || a.order - b.order);
+  for (const warning of found) {
+    warnings.push({
+      code: warning.code,
+      file,
+      line: warning.line,
+      message: warning.message,
+    });
+    if (warnings.length >= MAX_WARNINGS) break;
+  }
+  return warnings;
+}
+
+// Scan a snippet entered in the admin UI with the same patterns the publish
+// path uses. No file is written; the sample is scanned as one source file.
+export function scanTextWarnings(text, file = 'sample.js') {
+  return scanText(String(text ?? ''), file);
+}
+
+// Scan the extracted project for patterns an author should know about before
+// the version reaches a reviewer. `files` is the extracted entry list, which
+// the tarball reader has already checked stays inside projectDir.
+export async function scanSourceWarnings(projectDir, files) {
+  const warnings: any[] = [];
+  // The tarball reader reports every accepted entry, so a tarball with
+  // duplicate names lists a path twice. Dedupe before scanning or the second
+  // pass repeats each warning and eats into the cap.
+  const accepted: string[] = [...new Set<string>(files)].sort();
+  await scanBuildHooks(projectDir, accepted, warnings);
+  if (warnings.length >= MAX_WARNINGS) return warnings.slice(0, MAX_WARNINGS);
+  for (const file of accepted) {
+    if (!SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase())) continue;
+    let text: string;
+    try {
+      text = await readFile(path.join(projectDir, file), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const warning of scanText(text, file)) {
+      warnings.push(warning);
+      if (warnings.length >= MAX_WARNINGS) return warnings;
+    }
+  }
+  return warnings;
+}

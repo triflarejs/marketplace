@@ -1,0 +1,261 @@
+import { createHmac } from 'node:crypto';
+import { log } from './logging.ts';
+import { sanitizeLogText } from './util.ts';
+import { BLOB_GC_LOCK_KEY } from './blobs.ts';
+import { normalizeValue } from './db.ts';
+import { downloadAddressKey } from './download-address.ts';
+import { withLocks } from './locks.ts';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Buckets are keyed on the UTC date the event falls in, so day boundaries are
+// UTC midnight too. Local midnight would split a day into two buckets on any
+// host that isn't on UTC.
+function utcMidnight(date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+export function aggregateDayLoader(db) {
+  return async function aggregateDay(day = new Date()) {
+    const dayStart = utcMidnight(day);
+    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+    // One scan of the day's events feeds both rollups, so the extension and
+    // version counts are computed from the same snapshot rather than two reads
+    // that a concurrent download could fall between. The `events` CTE is
+    // referenced twice, so Postgres materializes it once; the data-modifying
+    // `"extension"` CTE runs alongside the primary version insert. Kept as a
+    // single raw statement: both upserts share one snapshot.
+    await withLocks(
+      db,
+      [{ key: BLOB_GC_LOCK_KEY, shared: true }],
+      (tx) => tx.$executeRaw`
+      WITH events AS (
+        SELECT
+          "Namespace",
+          "ExtensionId",
+          "Version",
+          COALESCE("IpHash", "UserAgent", '') AS client
+        FROM "DownloadEvents"
+        WHERE "CreatedAt" >= ${dayStart}
+          AND "CreatedAt" < ${dayEnd}
+      ),
+      "extension" AS (
+        INSERT INTO "ExtensionDailyDownloads" ("Namespace", "ExtensionId", "Day", "TotalDownloads", "DistinctDownloads")
+        SELECT
+          "Namespace",
+          "ExtensionId",
+          ${dayStart}::date AS "Day",
+          COUNT(*)::bigint AS "TotalDownloads",
+          COUNT(DISTINCT client)::bigint AS "DistinctDownloads"
+        FROM events
+        GROUP BY "Namespace", "ExtensionId"
+        ON CONFLICT ("Namespace", "ExtensionId", "Day")
+        DO UPDATE SET
+          "TotalDownloads" = EXCLUDED."TotalDownloads",
+          "DistinctDownloads" = EXCLUDED."DistinctDownloads"
+      )
+      INSERT INTO "ExtensionVersionDailyDownloads" ("Namespace", "ExtensionId", "Version", "Day", "TotalDownloads", "DistinctDownloads")
+      SELECT
+        "Namespace",
+        "ExtensionId",
+        "Version",
+        ${dayStart}::date AS "Day",
+        COUNT(*)::bigint AS "TotalDownloads",
+        COUNT(DISTINCT client)::bigint AS "DistinctDownloads"
+      FROM events
+      GROUP BY "Namespace", "ExtensionId", "Version"
+      ON CONFLICT ("Namespace", "ExtensionId", "Version", "Day")
+      DO UPDATE SET
+        "TotalDownloads" = EXCLUDED."TotalDownloads",
+        "DistinctDownloads" = EXCLUDED."DistinctDownloads"
+    `,
+    );
+    // Each pair shares an event snapshot, including unversioned events only in
+    // extension totals. Impression surfaces remain separate at extension level.
+    await withLocks(
+      db,
+      [{ key: BLOB_GC_LOCK_KEY, shared: true }],
+      (tx) => tx.$executeRaw`
+      WITH events AS (
+        SELECT
+          "Namespace",
+          "ExtensionId",
+          "Version",
+          COALESCE("IpHash", "UserAgent", '') AS client
+        FROM "ViewEvents"
+        WHERE "CreatedAt" >= ${dayStart}
+          AND "CreatedAt" < ${dayEnd}
+      ),
+      "extension" AS (
+        INSERT INTO "ExtensionDailyViews" ("Namespace", "ExtensionId", "Day", "TotalViews", "DistinctViews")
+        SELECT "Namespace", "ExtensionId", ${dayStart}::date, COUNT(*)::bigint, COUNT(DISTINCT client)::bigint
+        FROM events
+        GROUP BY "Namespace", "ExtensionId"
+        ON CONFLICT ("Namespace", "ExtensionId", "Day")
+        DO UPDATE SET
+          "TotalViews" = EXCLUDED."TotalViews",
+          "DistinctViews" = EXCLUDED."DistinctViews"
+      )
+      INSERT INTO "ExtensionVersionDailyViews" ("Namespace", "ExtensionId", "Version", "Day", "TotalViews", "DistinctViews")
+      SELECT
+        "Namespace",
+        "ExtensionId",
+        "Version",
+        ${dayStart}::date AS "Day",
+        COUNT(*)::bigint AS "TotalViews",
+        COUNT(DISTINCT client)::bigint AS "DistinctViews"
+      FROM events
+      WHERE "Version" IS NOT NULL
+      GROUP BY "Namespace", "ExtensionId", "Version"
+      ON CONFLICT ("Namespace", "ExtensionId", "Version", "Day")
+      DO UPDATE SET
+        "TotalViews" = EXCLUDED."TotalViews",
+        "DistinctViews" = EXCLUDED."DistinctViews"
+    `,
+    );
+    await withLocks(
+      db,
+      [{ key: BLOB_GC_LOCK_KEY, shared: true }],
+      (tx) => tx.$executeRaw`
+      WITH events AS (
+        SELECT
+          "Namespace",
+          "ExtensionId",
+          "Version",
+          "Surface",
+          COALESCE("IpHash", "UserAgent", '') AS client
+        FROM "ImpressionEvents"
+        WHERE "CreatedAt" >= ${dayStart}
+          AND "CreatedAt" < ${dayEnd}
+      ),
+      "extension" AS (
+        INSERT INTO "ExtensionDailyImpressions" ("Namespace", "ExtensionId", "Surface", "Day", "TotalImpressions", "DistinctImpressions")
+        SELECT "Namespace", "ExtensionId", "Surface", ${dayStart}::date, COUNT(*)::bigint, COUNT(DISTINCT client)::bigint
+        FROM events
+        GROUP BY "Namespace", "ExtensionId", "Surface"
+        ON CONFLICT ("Namespace", "ExtensionId", "Surface", "Day")
+        DO UPDATE SET
+          "TotalImpressions" = EXCLUDED."TotalImpressions",
+          "DistinctImpressions" = EXCLUDED."DistinctImpressions"
+      )
+      INSERT INTO "ExtensionVersionDailyImpressions" ("Namespace", "ExtensionId", "Version", "Day", "TotalImpressions", "DistinctImpressions")
+      SELECT
+        "Namespace",
+        "ExtensionId",
+        "Version",
+        ${dayStart}::date AS "Day",
+        COUNT(*)::bigint AS "TotalImpressions",
+        COUNT(DISTINCT client)::bigint AS "DistinctImpressions"
+      FROM events
+      WHERE "Version" IS NOT NULL
+      GROUP BY "Namespace", "ExtensionId", "Version"
+      ON CONFLICT ("Namespace", "ExtensionId", "Version", "Day")
+      DO UPDATE SET
+        "TotalImpressions" = EXCLUDED."TotalImpressions",
+        "DistinctImpressions" = EXCLUDED."DistinctImpressions"
+    `,
+    );
+  };
+}
+
+// The download address is never stored. A keyed hash is enough to count
+// distinct clients per day, and the raw value would otherwise sit in the table
+// indefinitely with nothing reading it.
+export async function hashDownloadAddress(db, config, ip) {
+  if (typeof ip !== 'string' || ip.length === 0) return null;
+  const key = await downloadAddressKey(db, config);
+  return createHmac('sha256', key).update(ip).digest('base64url').slice(0, 22);
+}
+
+export function dailyAggregationJob(db, config) {
+  let timer: any = null;
+  let running = false;
+  const aggregateDay = aggregateDayLoader(db);
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const yesterday = new Date(utcMidnight(new Date()).getTime() - DAY_MS);
+      await aggregateDay(yesterday);
+      await aggregateDay(new Date());
+    } catch (error) {
+      log.error(`daily download aggregation failed: ${sanitizeLogText(error?.stack ?? error)}`);
+    } finally {
+      running = false;
+    }
+  };
+  return {
+    start() {
+      timer = setInterval(() => {
+        void tick();
+      }, config.metrics.intervalMs);
+      timer.unref?.();
+      void tick();
+      return this;
+    },
+    async stop() {
+      if (timer) clearInterval(timer);
+      while (running) await new Promise<any>((resolve) => setTimeout(resolve, 50));
+    },
+  };
+}
+
+// Grouped sums stay raw: four call sites want the same `SUM(...)::bigint` shape
+// and a typed aggregate would still be one round trip each.
+export async function totalDownloads(db, namespace, extensionId) {
+  const rows = await db.$queryRaw`
+    SELECT COALESCE(SUM("TotalDownloads"), 0)::bigint AS total
+    FROM "ExtensionDailyDownloads"
+    WHERE "Namespace" = ${namespace} AND "ExtensionId" = ${extensionId}
+  `;
+  return normalizeValue(rows[0]?.total ?? 0n);
+}
+
+export async function trendingExtensions(db, { limit = 10 } = {}) {
+  const rows = await db.$queryRaw`
+    WITH latest AS (
+      SELECT v."Namespace", v."ExtensionId",
+        row_number() OVER (
+          PARTITION BY v."Namespace", v."ExtensionId"
+          ORDER BY CASE WHEN v."Status" = 'published' THEN 0 ELSE 1 END,
+                   v."PublishedAt" DESC, v."Id" DESC
+        ) AS rn
+      FROM "Versions" v
+      WHERE v."Status" IN ('published', 'deprecated')
+    )
+    SELECT d."Namespace", d."ExtensionId",
+           COALESCE(SUM(d."TotalDownloads"), 0)::bigint AS downloads
+    FROM "ExtensionDailyDownloads" d
+    JOIN latest s ON s."Namespace" = d."Namespace" AND s."ExtensionId" = d."ExtensionId" AND s.rn = 1
+    WHERE d."Day" >= ${new Date(utcMidnight(new Date()).getTime() - 6 * DAY_MS)}::date
+    GROUP BY d."Namespace", d."ExtensionId"
+    ORDER BY downloads DESC, d."Namespace" ASC, d."ExtensionId" ASC
+    LIMIT ${limit}
+  `;
+  return rows.map((row) => ({
+    namespace: row.Namespace,
+    id: row.ExtensionId,
+    downloads: normalizeValue(row.downloads),
+  }));
+}
+
+export async function versionDownloads(db, namespace, extensionId, version) {
+  const rows = await db.$queryRaw`
+    SELECT COALESCE(SUM("TotalDownloads"), 0)::bigint AS total
+    FROM "ExtensionVersionDailyDownloads"
+    WHERE "Namespace" = ${namespace} AND "ExtensionId" = ${extensionId} AND "Version" = ${version}
+  `;
+  return normalizeValue(rows[0]?.total ?? 0n);
+}
+
+// Every version's count for one extension in a single query, so a version list
+// does not issue one statement per entry.
+export async function versionDownloadTotals(db, namespace, extensionId) {
+  const rows = await db.$queryRaw`
+    SELECT "Version", COALESCE(SUM("TotalDownloads"), 0)::bigint AS total
+    FROM "ExtensionVersionDailyDownloads"
+    WHERE "Namespace" = ${namespace} AND "ExtensionId" = ${extensionId}
+    GROUP BY "Version"
+  `;
+  return new Map(rows.map((row) => [row.Version, row.total]));
+}
