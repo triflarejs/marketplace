@@ -895,7 +895,7 @@ export function makePackagesRouter({
       if (!updated) {
         throw conflict('That version is no longer pending review.');
       }
-      void webhooks.scheduleFor(namespace, id, 'version.rejected', {
+      await webhooks.scheduleFor(namespace, id, 'version.rejected', {
         version: updated.Version,
         occurredAt: new Date().toISOString(),
         actor: req.auth.user.Namespace,
