@@ -71,7 +71,7 @@ import {
 import { BLOB_GC_LOCK_KEY, sha256Hex, sha512Base64 } from '../blobs.ts';
 import { sourcePathFor, removeSourceIfUnusedInTx, storeSource } from '../sources.ts';
 import { color1FromCompiledCode, manifestFromProject } from '../project-manifest.ts';
-import { extractTarballBuffer } from '../tarball.ts';
+import { createTarballBuffer, extractTarballBuffer, listFiles } from '../tarball.ts';
 import { compileProject } from '../compiler.ts';
 import { assertNoSymlinkAncestors } from '../safe-fs.ts';
 import { minifyCode, MINIFY_INPUT_MAX_BYTES } from '../minify.ts';
@@ -405,6 +405,7 @@ export function makePackagesRouter({
       let buildLog;
       let compiled;
       let warnings;
+      let sourceArchive;
       try {
         const projectDir = path.join(jobDir, 'project');
         await mkdir(projectDir, { recursive: true });
@@ -422,6 +423,12 @@ export function makePackagesRouter({
         // Resolved through the host on every publish, so a scanner swapped in
         // from the admin surface applies to the next upload.
         warnings = await drivers.get('scanner').scan(projectDir, files);
+
+        // Rebuild the archive from the extracted, accepted files. Entries that
+        // extraction rejected (symlinks, path escapes, over-cap entries) and
+        // trailing bytes outside the tar stream then never reach the stored
+        // source that reviewers and owners download.
+        sourceArchive = await createTarballBuffer(projectDir, await listFiles(projectDir));
 
         const projectFile = extendConfigFilename();
         const projectConfigPath = path.join(projectDir, projectFile);
@@ -503,7 +510,7 @@ export function makePackagesRouter({
         // compiled bytes to charge yet.
         const codeBytes = compiled?.length ?? 0;
         const quota = owner.MaxBlobBytes ?? config.limits?.maxAccountBlobBytes ?? 64 * 1024 * 1024;
-        const charge = codeBytes + tarball.length;
+        const charge = codeBytes + sourceArchive.length;
         if (Number(owner.BlobBytes ?? 0) + charge > quota) {
           throw new HttpError(413, {
             title: 'Payload Too Large',
@@ -518,7 +525,7 @@ export function makePackagesRouter({
         id,
         manifest,
         code: compiled,
-        sourceBuffer: tarball,
+        sourceBuffer: sourceArchive,
         buildLog,
         warnings,
         stagedBy: req.auth.user,

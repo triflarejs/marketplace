@@ -28,12 +28,15 @@ function parseRef(value) {
 }
 
 function slugify(title) {
+  // Runs of separators are already collapsed to one hyphen, so the ends hold at
+  // most one hyphen each. Anchoring these checks avoids a backtracking regex
+  // over a long run of dashes.
   const base = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-/, '')
     .slice(0, 40)
-    .replace(/-+$/g, '');
+    .replace(/-$/, '');
   return base || 'collection';
 }
 

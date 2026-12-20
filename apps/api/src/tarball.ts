@@ -1,8 +1,26 @@
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { create as createTar, extract as extractTar } from 'tar';
 import { assertNoSymlinks } from './safe-fs.ts';
 
 const MAX_ENTRIES = 1000;
+
+// Relative paths of the regular files under root, in the form a tarball uses.
+// Symlinks are not followed, so the result matches what extraction creates.
+export async function listFiles(root) {
+  const files: string[] = [];
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(abs);
+      else if (entry.isFile()) {
+        files.push(path.relative(root, abs).split(path.sep).join('/'));
+      }
+    }
+  }
+  await walk(root);
+  return files;
+}
 
 // Pack a list of files (relative to cwd) into an in-memory gzip tarball.
 export async function createTarballBuffer(cwd, files, { gzip = true } = {}) {
