@@ -1,6 +1,6 @@
 {
   "name": "@triflarejs/marketplace",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "private": true,
   "description": "The marketplace for extensions built with Triflare Extend.",
   "keywords": [

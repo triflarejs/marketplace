@@ -1,6 +1,6 @@
 {
   "name": "@triflarejs/marketplace-api",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "private": true,
   "description": "A registry of TurboWarp extensions built with Triflare Extend",
   "homepage": "https://github.com/triflarejs/marketplace#readme",
