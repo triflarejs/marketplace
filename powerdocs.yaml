@@ -1,0 +1,27 @@
+# Settings for the documentation build.
+$schema: https://raw.githubusercontent.com/triflarejs/powerdocs/latest/schema.json
+content:
+  dir: docs
+output:
+  dir: docs-dist
+  basePath: /marketplace
+site:
+  url: https://triflarejs.github.io
+  nav:
+    - title: Start here
+      items:
+        - slug: /
+          title: Run a registry
+    - title: Guides
+      items:
+        - /deploy
+        - /configure
+        - /manage
+        - /security
+  editLink: https://github.com/triflarejs/marketplace/edit/latest/docs/{path}
+theme:
+  mode: system
+search:
+  enabled: true
+check:
+  brokenLinks: error

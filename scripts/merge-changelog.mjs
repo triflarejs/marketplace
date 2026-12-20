@@ -120,7 +120,9 @@ for (const path of [file, ...extras]) {
   for (const section of parsed.sections) add(section);
 }
 
-const sections = [...merged.values()].sort((left, right) => compareVersions(right.version, left.version));
+const sections = [...merged.values()].sort((left, right) =>
+  compareVersions(right.version, left.version),
+);
 const output = [preamble, ...sections.map((section) => section.body)].filter(Boolean).join('\n\n');
 
 writeFileSync(file, `${output}\n`);
