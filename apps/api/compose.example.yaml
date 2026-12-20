@@ -1,0 +1,40 @@
+# Local API-only example, not a production stack. It binds the API to loopback
+# and takes the database password from the operator.
+#
+#   cd apps/api
+#   printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+#   docker compose -f compose.example.yaml up --build
+#
+# Enter the same password when the setup screen asks for the database URL.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: triflare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting the stack}
+      POSTGRES_DB: triflare
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U triflare']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hub:
+    build:
+      # Workspace builds need the repository root as the context.
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      # Holds published blobs and the config.yaml the setup screen writes.
+      - triflare-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  triflare-data:

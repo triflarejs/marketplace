@@ -28,7 +28,9 @@ function run(command, args, { quiet = false } = {}) {
 
 async function isPublished(name, version) {
   try {
-    const { code, output } = await run('npm', ['view', `${name}@${version}`, 'version'], { quiet: true });
+    const { code, output } = await run('npm', ['view', `${name}@${version}`, 'version'], {
+      quiet: true,
+    });
     return code === 0 && output.includes(version);
   } catch {
     return false;
@@ -49,5 +51,7 @@ console.log(
   `::warning::${name}@${version} is already published; keeping the run green, but this attempt did not ` +
     'commit the version bump, create the tag or publish the release page. Publish a new commit to release again.',
 );
-console.log(`::notice::${name}@${version} already exists in the registry; treating the duplicate publish as success.`);
+console.log(
+  `::notice::${name}@${version} already exists in the registry; treating the duplicate publish as success.`,
+);
 process.exit(0);

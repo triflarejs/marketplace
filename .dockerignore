@@ -1,0 +1,31 @@
+node_modules
+**/node_modules
+.rstack
+**/.rstack
+.git
+.github
+.freebuff
+*.log
+.DS_Store
+.env
+.env.*
+
+# Runtime data and configuration are provided by volumes and onboarding.
+data
+apps/api/data
+apps/ui/data
+config.yaml
+apps/api/config.yaml
+apps/ui/config.yaml
+
+# Build and test output is produced inside the image or not needed at runtime.
+dist
+apps/api/dist
+build
+apps/ui/build
+apps/ui/.react-router
+apps/ui/test-results
+apps/ui/playwright-report
+apps/ui/blob-report
+prisma/generated
+apps/api/prisma/generated
