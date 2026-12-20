@@ -1,7 +1,7 @@
 {
   "name": "@triflarejs/marketplace-ui",
   "private": true,
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-beta.1",
   "description": "The web frontend for Triflare Marketplace, a registry of TurboWarp extensions built with Triflare Extend.",
   "type": "module",
   "author": "Triflare",
