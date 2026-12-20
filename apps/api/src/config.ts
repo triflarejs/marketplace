@@ -121,7 +121,7 @@ export const DEFAULTS = {
     command: null,
     timeoutMs: 30_000,
     memoryMb: 192,
-    addressSpaceMb: 1536,
+    addressSpaceMb: 2048,
     minify: true,
   },
   logging: {

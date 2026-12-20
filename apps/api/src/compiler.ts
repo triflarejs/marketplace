@@ -215,7 +215,7 @@ export async function compileProject(
 
   return new Promise<any>((resolve) => {
     const memoryMb = config.compiler?.memoryMb ?? 192;
-    const addressSpaceMb = config.compiler?.addressSpaceMb ?? 1536;
+    const addressSpaceMb = config.compiler?.addressSpaceMb ?? 2048;
     const timeoutMs = config.compiler?.timeoutMs ?? 30_000;
 
     if (
