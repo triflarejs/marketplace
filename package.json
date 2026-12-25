@@ -46,7 +46,7 @@
     "prettier-plugin-tailwindcss": "^0.8.1"
   },
   "overrides": {
-    "@rstackjs/cli-win32-ia32-msvc": "0.10.2",
+    "@rstackjs/cli-win32-ia32-msvc": "0.10.3",
     "dompurify": "^3.4.17",
     "effect": "^3.22.1",
     "minimatch": "^11.0.1",
